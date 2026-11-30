@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace CoCHD
@@ -16,14 +18,22 @@ namespace CoCHD
         readonly GameCheck check;
         Bitmap banner;
 
-        readonly Panel content = new Panel();
+        readonly GlassPanel content = new GlassPanel();
         readonly List<RetroButton> navButtons = new List<RetroButton>();
         readonly List<Control> pages = new List<Control>();
         readonly Label status = Theme.Label("", Theme.Small, Theme.TextDim);
         readonly Timer statusTimer = new Timer { Interval = 4000 };
+        readonly Panel bottom = new Panel();
+        readonly Panel padHints = new Panel();
+        readonly List<GlyphIcon> glyphs = new List<GlyphIcon>();
+        readonly Pads pads = new Pads();
+        readonly Timer padTimer = new Timer { Interval = 50 };
+        PadState lastPad;
+        int page;
+        bool snapshot;
 
         // graphics
-        ComboBox cbResolution, cbMode, cbMsaa, cbAniso;
+        RetroCombo cbResolution, cbMode, cbMsaa, cbAniso;
         CheckBox chkVSync, chkStretch, chkGrain;
         // sound
         CheckBox chkSubtitles;
@@ -38,7 +48,7 @@ namespace CoCHD
         RetroSlider slPadLook;
         Label lblPadLook, lblPadStatus;
         // game
-        ComboBox cbLanguage;
+        RetroCombo cbLanguage;
         CheckBox chkSkipIntro;
 
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -51,14 +61,15 @@ namespace CoCHD
             banner = Banner.Load(dir);
 
             Text = "Call of Cthulhu: Dark Corners of the Earth - HD Launcher";
-            FormBorderStyle = FormBorderStyle.FixedSingle;
+            // own gel title bar: no Windows frame (minimize / close / move are handled below)
+            FormBorderStyle = FormBorderStyle.None;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Theme.Back;
             ForeColor = Theme.Text;
             Font = Theme.Body;
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(880, 720);
+            ClientSize = new Size(W, H);
             DoubleBuffered = true;
             try { Icon = Icon.ExtractAssociatedIcon(Path.Combine(dir, Game.Exe)); } catch (Exception) { }
 
@@ -67,44 +78,98 @@ namespace CoCHD
             ShowPage(0);
             UpdateStatus();
             Theme.ScaleToDpi(this);
+            padTimer.Tick += (o, e) => PollPad();
+            padTimer.Start();
+        }
+
+        // ---- window frame ------------------------------------------------------------------------
+
+        [DllImport("user32.dll")] static extern bool ReleaseCapture();
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.Style |= 0x00020000 | 0x00080000;    // WS_MINIMIZEBOX | WS_SYSMENU: taskbar click minimizes, Alt+Space menu
+                cp.ClassStyle |= 0x00020000;            // CS_DROPSHADOW
+                return cp;
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                // Windows 11: rounded corners and a brass hairline around the borderless window (ignored elsewhere)
+                int round = 2;
+                DwmSetWindowAttribute(Handle, 33, ref round, 4);
+                int brass = 0x58 << 16 | 0x96 << 8 | 0xBA;    // COLORREF 0x00BBGGRR
+                DwmSetWindowAttribute(Handle, 34, ref brass, 4);
+            }
+            catch (Exception) { }
+        }
+
+        void DragWindow(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left)
+                return;
+            ReleaseCapture();
+            SendMessage(Handle, 0xA1 /* WM_NCLBUTTONDOWN */, (IntPtr)2 /* HTCAPTION */, IntPtr.Zero);
         }
 
         // ---- layout ------------------------------------------------------------------------------
 
-        const int BannerH = 150, NavW = 180, BottomH = 58;
+        const int W = 880, H = 752, TitleH = 28, BannerH = 150, BottomH = 68;
+        const int NavX = 12, NavW = 176, GlassY = 12;
+        const int RowX = 12, RowH = 36, ValueX = 236, FieldW = 300;
+        int RowW { get { return content.Width - 2 * RowX; } }
 
         void BuildLayout()
         {
-            var head = new Panel { Bounds = new Rectangle(0, 0, ClientSize.Width, BannerH) };
+            var title = new Panel { Bounds = new Rectangle(0, 0, W, TitleH) };
+            title.Paint += PaintTitle;
+            title.MouseDown += DragWindow;
+            Controls.Add(title);
+            var close = new TitleDot { Colors = Theme.GelRed, Symbol = "x", Bounds = new Rectangle(W - 30, 5, 18, 18) };
+            close.Click += (o, e) => Close();
+            var min = new TitleDot { Colors = Theme.GelYellow, Symbol = "-", Bounds = new Rectangle(W - 54, 5, 18, 18) };
+            min.Click += (o, e) => WindowState = FormWindowState.Minimized;
+            title.Controls.AddRange(new Control[] { close, min });
+
+            var head = new Panel { Bounds = new Rectangle(0, TitleH, W, BannerH) };
             head.Paint += PaintBanner;
+            head.MouseDown += DragWindow;
             Controls.Add(head);
 
-            var nav = new Panel { Bounds = new Rectangle(0, BannerH, NavW, ClientSize.Height - BannerH - BottomH), BackColor = Theme.Back };
-            nav.Paint += (o, e) =>
-            {
-                using (var p = new Pen(Theme.Border))
-                    e.Graphics.DrawLine(p, nav.Width - 1, 0, nav.Width - 1, nav.Height);
-            };
-            Controls.Add(nav);
+            int mainY = TitleH + BannerH, mainH = H - mainY - BottomH;
+            var main = new DoubleBufferedPanel { Bounds = new Rectangle(0, mainY, W, mainH) };
+            main.Paint += PaintDeep;
+            Controls.Add(main);
+
+            var nav = new GlassPanel { Bounds = new Rectangle(NavX, GlassY, NavW, mainH - 2 * GlassY) };
+            main.Controls.Add(nav);
             string[] names = { T.Get("nav_gfx"), T.Get("nav_audio"), T.Get("nav_mouse"), T.Get("nav_pad"), T.Get("nav_game"), T.Get("nav_info") };
             for (int i = 0; i < names.Length; i++)
             {
-                int page = i;
-                var b = Theme.Button(names[i]);
-                b.Font = Theme.Display(10.5f);
-                b.Bounds = new Rectangle(14, 18 + i * 46, NavW - 28, 38);
-                b.Click += (o, e) => ShowPage(page);
+                int index = i;
+                var b = new RetroButton { Text = names[i], Font = Theme.Ui(11f) };
+                b.Bounds = new Rectangle(12, 16 + i * 44, NavW - 24, 36);
+                b.Click += (o, e) => ShowPage(index);
                 nav.Controls.Add(b);
                 navButtons.Add(b);
             }
-            var motto = Theme.Label(T.Get("motto"), Theme.Display(8.5f, FontStyle.Italic), Theme.TextDim);
+            var motto = Theme.Label(T.Get("motto"), Theme.Display(9f, FontStyle.Italic), Theme.TextDim);
             motto.MaximumSize = new Size(NavW - 28, 0);
-            motto.Location = new Point(14, nav.Height - 70);
+            motto.Location = new Point(16, nav.Height - 58);
             nav.Controls.Add(motto);
 
-            content.Bounds = new Rectangle(NavW, BannerH, ClientSize.Width - NavW, ClientSize.Height - BannerH - BottomH);
-            content.BackColor = Theme.Panel;
-            Controls.Add(content);
+            content.Bounds = new Rectangle(NavX + NavW + 8, GlassY, W - (NavX + NavW + 8) - 12, mainH - 2 * GlassY);
+            content.Extra = PaintBubbles;
+            main.Controls.Add(content);
 
             pages.Add(BuildGraphicsPage());
             pages.Add(BuildAudioPage());
@@ -119,26 +184,50 @@ namespace CoCHD
                 content.Controls.Add(p);
             }
 
-            var bottom = new Panel { Bounds = new Rectangle(0, ClientSize.Height - BottomH, ClientSize.Width, BottomH), BackColor = Theme.Panel };
-            bottom.Paint += (o, e) => { using (var p = new Pen(Theme.Border)) e.Graphics.DrawLine(p, 0, 0, bottom.Width, 0); };
+            bottom.Bounds = new Rectangle(0, H - BottomH, W, BottomH);
+            bottom.Paint += PaintBottom;
             Controls.Add(bottom);
             status.AutoSize = false;
             status.AutoEllipsis = true;
-            status.Bounds = new Rectangle(16, 9, 428, 18);
+            // both end left of the Schließen button: a transparent panel over a button would wipe out part of it
+            status.Bounds = new Rectangle(18, 12, 418, 20);
             bottom.Controls.Add(status);
             statusTimer.Tick += (o, e) => ShowWarning();
-            bottom.Controls.Add(Theme.CreditsLabel(new Point(16, 31)));
+            bottom.Controls.Add(Theme.CreditsLabel(new Point(18, 42)));
+            BuildPadHints();
 
             var play = Theme.Button(T.Get("btn_play"), true);
-            play.Bounds = new Rectangle(ClientSize.Width - 168, 11, 154, 36);
+            play.Bounds = new Rectangle(W - 178, 13, 162, 42);
             play.Click += (o, e) => Play();
-            var apply = Theme.Button(T.Get("btn_apply"));
-            apply.Bounds = new Rectangle(ClientSize.Width - 296, 12, 118, 34);
+            var apply = new RetroButton { Text = T.Get("btn_apply") };
+            apply.Bounds = new Rectangle(W - 306, 17, 120, 34);
             apply.Click += (o, e) => { if (SaveAll()) SetStatus(T.Get("st_saved"), Theme.Good); };
-            var close = Theme.Button(T.Get("btn_close"));
-            close.Bounds = new Rectangle(ClientSize.Width - 424, 12, 118, 34);
-            close.Click += (o, e) => Close();
-            bottom.Controls.AddRange(new Control[] { play, apply, close });
+            var closeButton = new RetroButton { Text = T.Get("btn_close") };
+            closeButton.Bounds = new Rectangle(W - 434, 17, 120, 34);
+            closeButton.Click += (o, e) => Close();
+            bottom.Controls.AddRange(new Control[] { play, apply, closeButton });
+        }
+
+        void PaintTitle(object sender, PaintEventArgs e)
+        {
+            var p = (Panel)sender;
+            var g = e.Graphics;
+            using (var path = new GraphicsPath())
+            {
+                path.AddRectangle(new RectangleF(-2, -2, p.Width + 4, p.Height + 1));
+                Theme.FillGel(g, path, Theme.GelTitle, Theme.Glow);
+            }
+            using (var b = new SolidBrush(Theme.Glow))
+                g.FillRectangle(b, 0, p.Height - Math.Max(1, Theme.S(1)), p.Width, Math.Max(1, Theme.S(1)));
+            int x = Theme.S(10);
+            if (Icon != null)
+            {
+                int sz = Theme.S(16);
+                using (var ic = new Icon(Icon, sz, sz))
+                    g.DrawIcon(ic, new Rectangle(x, (p.Height - sz) / 2, sz, sz));
+                x += sz + Theme.S(8);
+            }
+            Theme.GelText(g, Text, Theme.Bold, new Rectangle(x, 0, p.Width - x - Theme.S(70), p.Height), Color.FromArgb(238, 248, 243), Color.FromArgb(0, 30, 22), -1, TextFormatFlags.Left);
         }
 
         void PaintBanner(object sender, PaintEventArgs e)
@@ -146,94 +235,207 @@ namespace CoCHD
             Banner.Paint(e.Graphics, ((Panel)sender).ClientRectangle, banner, "HD LAUNCHER  ·  v" + Version.Text);
         }
 
+        // the sea behind the glass: dark green, light falling in from above in slanted rays
+        void PaintDeep(object sender, PaintEventArgs e)
+        {
+            var p = (Control)sender;
+            var g = e.Graphics;
+            using (var b = new LinearGradientBrush(p.ClientRectangle, Theme.Hex(0x0c2722), Theme.Hex(0x04110f), LinearGradientMode.Vertical))
+                g.FillRectangle(b, p.ClientRectangle);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var ray = new SolidBrush(Color.FromArgb(9, 140, 255, 210)))
+            {
+                foreach (var x0 in new[] { 0.30f, 0.46f, 0.70f, 0.86f })
+                {
+                    float x = p.Width * x0, w = Theme.S(46), dx = p.Height * 0.18f;
+                    g.FillPolygon(ray, new[] { new PointF(x, 0), new PointF(x + w, 0), new PointF(x + w - dx, p.Height), new PointF(x - dx * 1.4f, p.Height) });
+                }
+            }
+        }
+
+        // a few air bubbles rising at the right edge of the page glass
+        static readonly float[][] BubbleSpots =
+        {
+            new[] { 0.94f, 0.12f, 6f }, new[] { 0.90f, 0.27f, 4f }, new[] { 0.96f, 0.40f, 9f }, new[] { 0.92f, 0.55f, 3.5f },
+            new[] { 0.88f, 0.70f, 11f }, new[] { 0.84f, 0.93f, 4f }, new[] { 0.97f, 0.95f, 13f },
+        };
+
+        void PaintBubbles(Graphics g, GlassPanel p)
+        {
+            foreach (var b in BubbleSpots)
+                Theme.Bubble(g, p.Width * b[0], p.Height * b[1], Theme.S(b[2]));
+        }
+
+        void PaintBottom(object sender, PaintEventArgs e)
+        {
+            var p = (Panel)sender;
+            var g = e.Graphics;
+            using (var b = new LinearGradientBrush(p.ClientRectangle, Theme.Hex(0x123a31), Theme.Hex(0x071a16), LinearGradientMode.Vertical))
+                g.FillRectangle(b, p.ClientRectangle);
+            using (var b = new SolidBrush(Theme.Glow))
+                g.FillRectangle(b, 0, 0, p.Width, Math.Max(1, Theme.S(1)));
+            using (var pen = new Pen(Color.FromArgb(26, 255, 255, 255)))
+                g.DrawLine(pen, 0, Math.Max(1, Theme.S(1)), p.Width, Math.Max(1, Theme.S(1)));
+        }
+
+        // controller hints at the bottom left, only while a pad is connected: [LB][RB] Seite · [A] Wählen · ...
+        void BuildPadHints()
+        {
+            padHints.Bounds = new Rectangle(18, 10, 418, 24);
+            padHints.BackColor = Color.Transparent;
+            padHints.Visible = false;
+            var items = new[]
+            {
+                new[] { "lb", "rb" }, new[] { T.Get("hint_page") },
+                new[] { "a" }, new[] { T.Get("hint_select") },
+                new[] { "y" }, new[] { T.Get("hint_apply") },
+                new[] { "start" }, new[] { T.Get("hint_play") },
+            };
+            for (int i = 0; i < items.Length; i += 2)
+            {
+                var icon = new GlyphIcon { Height = 20, Top = 2, Keys = items[i] };
+                glyphs.Add(icon);
+                padHints.Controls.Add(icon);
+                var l = Theme.Label(items[i + 1][0], HintFont, Theme.Text);
+                padHints.Controls.Add(l);
+            }
+            bottom.Controls.Add(padHints);
+            padHints.BringToFront();
+        }
+
+        static readonly Font HintFont = new Font(Theme.Type.FontFamily, 8f, FontStyle.Bold);
+
+        // after DPI scaling and whenever the glyph kind changes: line the icons and words up again
+        void LayoutPadHints()
+        {
+            int x = 0, gap = Theme.S(4);
+            foreach (Control c in padHints.Controls)
+            {
+                var icon = c as GlyphIcon;
+                if (icon != null)
+                    icon.Refit();
+                c.Left = x;
+                if (c is Label)
+                    c.Top = (padHints.Height - c.Height) / 2;
+                x += c.Width + (c is Label ? gap * 2 : gap);
+            }
+        }
+
+        PadKind shownKind = (PadKind)(-1);
+
+        void ShowPadHints(PadKind k)
+        {
+            bool show = k != PadKind.None && status.Text == "";
+            if (k != PadKind.None && k != shownKind)
+            {
+                shownKind = k;
+                foreach (var g in glyphs)
+                    g.Kind = k == PadKind.PlayStation ? "ps" : "xbox";
+                LayoutPadHints();
+            }
+            if (padHints.Visible != show)
+                padHints.Visible = show;
+            status.Visible = !show;
+        }
+
         void ShowPage(int index)
         {
+            page = index;
             for (int i = 0; i < pages.Count; i++)
             {
                 pages[i].Visible = i == index;
                 navButtons[i].Primary = i == index;
                 navButtons[i].Invalidate();
             }
-            if (index == 3)
-                UpdatePadStatus();
         }
 
         Panel NewPage(string title, out int y)
         {
-            var page = new Panel { BackColor = Theme.Panel };
-            var head = new Label
-            {
-                Text = title,
-                Font = Theme.Display(16f),
-                ForeColor = Theme.Brass,
-                BackColor = Color.Transparent,
-                AutoSize = true,
-                UseMnemonic = false,
-                Location = new Point(24, 14),
-            };
-            page.Controls.Add(head);
-            page.Paint += (o, e) => Theme.Rule(e.Graphics, Theme.S(24), page.Width - Theme.S(24), Theme.S(50));
-            y = 64;
-            return page;
+            var p = new DoubleBufferedPanel { BackColor = Color.Transparent };
+            var head = Theme.Label(title, Theme.Ui(17f), Theme.Brass);
+            head.Location = new Point(22, 12);
+            p.Controls.Add(head);
+            p.Paint += (o, e) => Theme.Rule(e.Graphics, Theme.S(20), p.Width - Theme.S(20), Theme.S(50));
+            y = 62;
+            return p;
         }
 
-        // label left, control right
-        void Row(Panel page, ref int y, string label, Control control, string hint = null)
+        // every setting is one row: label left, control from ValueX; the row with the focus lights up
+        RowPanel NewRow(Panel p, ref int y, string label, Control control)
         {
-            var l = Theme.Label(label);
-            l.Location = new Point(28, y + 4);
-            page.Controls.Add(l);
-            control.Location = new Point(230, y);
-            page.Controls.Add(control);
-            y += control.Height + 4;
-            if (hint != null)
+            var row = new RowPanel { Bounds = new Rectangle(RowX, y, RowW, RowH) };
+            if (label != null)
             {
-                var h = Theme.Label(hint, Theme.Small, Theme.TextDim);
-                h.Location = new Point(230, y);
-                h.MaximumSize = new Size(440, 0);
-                page.Controls.Add(h);
-                y += Theme.Unscaled(h.PreferredHeight) + 2;
+                var l = Theme.Label(label);
+                l.Location = new Point(14, (RowH - 16) / 2);
+                row.Controls.Add(l);
             }
-            y += 8;
+            if (control != null)
+            {
+                control.Location = new Point(ValueX, (RowH - control.Height) / 2);
+                row.Controls.Add(control);
+            }
+            p.Controls.Add(row);
+            y += RowH + 3;
+            return row;
         }
 
-        void CheckRow(Panel page, ref int y, CheckBox box, string hint = null)
+        CheckBox Toggle(Panel p, ref int y, string label)
         {
-            box.Location = new Point(28, y);
-            page.Controls.Add(box);
-            y += 26;
-            if (hint != null)
-            {
-                var h = Theme.Label(hint, Theme.Small, Theme.TextDim);
-                h.Location = new Point(50, y - 4);
-                h.MaximumSize = new Size(620, 0);
-                page.Controls.Add(h);
-                y += Theme.Unscaled(h.PreferredHeight) + 2;
-            }
-            y += 6;
+            var t = new RetroToggle();
+            NewRow(p, ref y, label, t);
+            return t;
         }
 
-        Label Note(Panel page, ref int y, string text)
+        RetroCombo ComboRow(Panel p, ref int y, string label, RetroCombo cb)
+        {
+            NewRow(p, ref y, label, cb);
+            return cb;
+        }
+
+        // one short line under a row (the detected monitor resolution)
+        void Hint(Panel p, ref int y, string text)
+        {
+            var h = Theme.Label(text, Theme.Small, Theme.AccentLight);
+            h.Location = new Point(RowX + ValueX + 4, y - 1);
+            p.Controls.Add(h);
+            y += 20;
+        }
+
+        Label Note(Panel p, ref int y, string text)
         {
             var info = Theme.Label(text, Theme.Small, Theme.TextDim);
-            info.MaximumSize = new Size(640, 0);
-            info.Location = new Point(28, y);
-            page.Controls.Add(info);
+            info.MaximumSize = new Size(RowW - 8, 0);
+            info.Location = new Point(RowX + 8, y);
+            p.Controls.Add(info);
             y += Theme.Unscaled(info.PreferredHeight) + 8;
             return info;
         }
 
-        // value slider with its label right of it
-        RetroSlider Slider(Panel page, ref int y, string label, int min, int max, out Label value)
+        // a sub heading inside a page (Tastenbelegung, Belegung) with an optional dim note right of it
+        void SubHead(Panel p, ref int y, string text, string note, Color? noteColor = null)
         {
-            var sl = new RetroSlider { Minimum = min, Maximum = max, Width = 300 };
-            value = Theme.Label("", Theme.Bold, Theme.AccentLight);
-            var l = Theme.Label(label);
-            l.Location = new Point(28, y + 4);
-            sl.Location = new Point(230, y);
-            value.Location = new Point(540, y + 4);
-            page.Controls.AddRange(new Control[] { l, sl, value });
+            var l = Theme.Label(text, Theme.Ui(11.5f), Theme.Brass);
+            l.Location = new Point(RowX + 8, y + 2);
+            p.Controls.Add(l);
+            if (note != null)
+            {
+                var h = Theme.Label(note, Theme.Small, noteColor ?? Theme.TextDim);
+                h.Location = new Point(RowX + ValueX + 4, y + 6);
+                p.Controls.Add(h);
+            }
             y += 28;
+        }
+
+        // value slider with its value right of it
+        RetroSlider Slider(Panel p, ref int y, string label, int min, int max, out Label value)
+        {
+            var sl = new RetroSlider { Minimum = min, Maximum = max, Width = 240, Height = 22 };
+            var row = NewRow(p, ref y, label, sl);
+            value = Theme.Label("", Theme.Bold, Theme.AccentLight);
+            value.Tag = "value";
+            value.Location = new Point(ValueX + 254, (RowH - 18) / 2);
+            row.Controls.Add(value);
             return sl;
         }
 
@@ -253,13 +455,14 @@ namespace CoCHD
                 ColumnHeadersVisible = false,
                 BackgroundColor = Theme.Panel,
                 BorderStyle = BorderStyle.FixedSingle,
-                GridColor = Theme.Border,
+                GridColor = Theme.Hex(0x1e4038),
                 CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
             };
             g.DefaultCellStyle.BackColor = Theme.Panel;
             g.DefaultCellStyle.ForeColor = Theme.Text;
+            g.DefaultCellStyle.Font = Theme.Body;
             g.DefaultCellStyle.SelectionBackColor = selectable ? Theme.Accent : Theme.Panel;
-            g.DefaultCellStyle.SelectionForeColor = Theme.Text;
+            g.DefaultCellStyle.SelectionForeColor = selectable ? Theme.Ink : Theme.Text;
             g.AlternatingRowsDefaultCellStyle.BackColor = Theme.PanelLight;
             g.AlternatingRowsDefaultCellStyle.SelectionBackColor = selectable ? Theme.Accent : Theme.PanelLight;
             g.RowTemplate.Height = TextRenderer.MeasureText("Ag", Theme.Body).Height + 6;
@@ -277,15 +480,15 @@ namespace CoCHD
             return g;
         }
 
-        static ComboBox Options(int width, params string[] pairs)
+        static RetroCombo Options(params string[] pairs)
         {
-            var cb = Theme.Combo(width);
+            var cb = Theme.Combo(FieldW);
             for (int i = 0; i + 1 < pairs.Length; i += 2)
                 cb.Items.Add(new Choice(pairs[i], pairs[i + 1]));
             return cb;
         }
 
-        static void Select(ComboBox cb, string value)
+        static void Select(RetroCombo cb, string value)
         {
             foreach (Choice c in cb.Items)
             {
@@ -301,7 +504,7 @@ namespace CoCHD
             cb.SelectedItem = custom;
         }
 
-        static string Value(ComboBox cb) { return ((Choice)cb.SelectedItem).Value; }
+        static string Value(RetroCombo cb) { return ((Choice)cb.SelectedItem).Value; }
 
         // ---- pages -------------------------------------------------------------------------------
 
@@ -312,22 +515,17 @@ namespace CoCHD
             // only resolutions the game can show are offered (the HUD breaks above 3276 px width)
             var auto = Display.Auto();
             var cur = Display.Current();
-            cbResolution = Options(320, "auto", T.Get("gfx_res_auto", auto.Width, auto.Height));
+            cbResolution = Options("auto", T.Get("gfx_res_auto", auto.Width, auto.Height));
             foreach (var m in Display.Modes())
                 cbResolution.Items.Add(new Choice(m.Width + "x" + m.Height, m.ToString()));
-            Row(p, ref y, T.Get("gfx_res"), cbResolution, T.Get("gfx_res_hint", cur.Width, cur.Height));
-            cbMode = Options(320, "fullscreen", T.Get("gfx_mode_fs"), "borderless", T.Get("gfx_mode_bl"), "windowed", T.Get("gfx_mode_win"));
-            Row(p, ref y, T.Get("gfx_mode"), cbMode);
-            cbMsaa = Options(320, "0", T.Get("gfx_off"), "2", "2x MSAA", "4", "4x MSAA", "8", "8x MSAA");
-            Row(p, ref y, T.Get("gfx_aa"), cbMsaa);
-            cbAniso = Options(320, "0", T.Get("gfx_af_off"), "4", T.Get("gfx_af_x", 4), "8", T.Get("gfx_af_x", 8), "16", T.Get("gfx_af_x", 16));
-            Row(p, ref y, T.Get("gfx_af"), cbAniso);
-            chkVSync = Theme.Check(T.Get("gfx_vsync"));
-            CheckRow(p, ref y, chkVSync, T.Get("gfx_vsync_hint"));
-            chkStretch = Theme.Check(T.Get("gfx_stretch"));
-            CheckRow(p, ref y, chkStretch);
-            chkGrain = Theme.Check(T.Get("gfx_grain"));
-            CheckRow(p, ref y, chkGrain);
+            ComboRow(p, ref y, T.Get("gfx_res"), cbResolution);
+            Hint(p, ref y, T.Get("gfx_res_hint", cur.Width, cur.Height));
+            cbMode = ComboRow(p, ref y, T.Get("gfx_mode"), Options("fullscreen", T.Get("gfx_mode_fs"), "borderless", T.Get("gfx_mode_bl"), "windowed", T.Get("gfx_mode_win")));
+            cbMsaa = ComboRow(p, ref y, T.Get("gfx_aa"), Options("0", T.Get("gfx_off"), "2", "2x MSAA", "4", "4x MSAA", "8", "8x MSAA"));
+            cbAniso = ComboRow(p, ref y, T.Get("gfx_af"), Options("0", T.Get("gfx_af_off"), "4", T.Get("gfx_af_x", 4), "8", T.Get("gfx_af_x", 8), "16", T.Get("gfx_af_x", 16)));
+            chkVSync = Toggle(p, ref y, T.Get("gfx_vsync"));
+            chkStretch = Toggle(p, ref y, T.Get("gfx_stretch"));
+            chkGrain = Toggle(p, ref y, T.Get("gfx_grain"));
             return p;
         }
 
@@ -336,19 +534,14 @@ namespace CoCHD
             int y;
             var p = NewPage(T.Get("nav_audio"), out y);
             var spk = Speakers.Config();
-            var l = Theme.Label(T.Get("au_windows"));
-            l.Location = new Point(28, y + 6);
-            p.Controls.Add(l);
             var v = Theme.Label(spk == null ? T.Get("spk_unknown") : T.Get(spk), Theme.Bold, Theme.AccentLight);
-            v.Location = new Point(230, y + 6);
-            p.Controls.Add(v);
-            var open = Theme.Button(T.Get("au_open"));
-            open.Bounds = new Rectangle(400, y, 220, 30);
+            v.Tag = "value";
+            var row = NewRow(p, ref y, T.Get("au_windows"), v);
+            var open = new RetroButton { Text = T.Get("au_open") };
+            open.Bounds = new Rectangle(RowW - 206, (RowH - 30) / 2, 196, 30);
             open.Click += (o, e) => { try { Process.Start("control.exe", "mmsys.cpl"); } catch (Exception) { } };
-            p.Controls.Add(open);
-            y += 42;
-            chkSubtitles = Theme.Check(T.Get("au_subtitles"));
-            CheckRow(p, ref y, chkSubtitles);
+            row.Controls.Add(open);
+            chkSubtitles = Toggle(p, ref y, T.Get("au_subtitles"));
             return p;
         }
 
@@ -356,28 +549,18 @@ namespace CoCHD
         {
             int y;
             var p = NewPage(T.Get("nav_mouse"), out y);
-            chkModernMouse = Theme.Check(T.Get("mo_modern"));
+            chkModernMouse = Toggle(p, ref y, T.Get("mo_modern"));
             chkModernMouse.CheckedChanged += (o, e) => UpdateMouseUi();
-            CheckRow(p, ref y, chkModernMouse);
-
             slSens = Slider(p, ref y, T.Get("mo_sens"), 1, 100, out lblSens);
             slSens.ValueChanged += (o, e) => UpdateMouseUi();
-            y += 6;
-            chkInvert = Theme.Check(T.Get("mo_invert"));
+            chkInvert = Toggle(p, ref y, T.Get("mo_invert"));
             chkInvert.Enabled = options.Loaded;
-            CheckRow(p, ref y, chkInvert);
+            y += 4;
 
-            var lk = Theme.Label(T.Get("keys_title"), Theme.Display(11f), Theme.Brass);
-            lk.Location = new Point(28, y + 2);
-            p.Controls.Add(lk);
-            var hk = Theme.Label(options.Loaded ? T.Get("keys_hint") : T.Get("keys_nofile"), Theme.Small, options.Loaded ? Theme.TextDim : Theme.Warn);
-            hk.Location = new Point(230, y + 5);
-            p.Controls.Add(hk);
-            y += 28;
-
+            SubHead(p, ref y, T.Get("keys_title"), options.Loaded ? T.Get("keys_hint") : T.Get("keys_nofile"), options.Loaded ? (Color?)null : Theme.Warn);
             grid = Table(4, Half, true);
-            grid.Location = new Point(24, y);
-            grid.Width = 640;
+            grid.Location = new Point(RowX + 4, y);
+            grid.Width = RowW - 8;
             grid.Enabled = options.Loaded;
             grid.CellDoubleClick += (o, e) => EditKey(ActionAt(e.RowIndex, e.ColumnIndex));
             grid.KeyDown += (o, e) =>
@@ -387,15 +570,15 @@ namespace CoCHD
             p.Controls.Add(grid);
 
             int by = grid.Bottom + 8;
-            var edit = Theme.Button(T.Get("keys_edit"));
-            edit.Bounds = new Rectangle(24, by, 140, 30);
+            var edit = new RetroButton { Text = T.Get("keys_edit") };
+            edit.Bounds = new Rectangle(RowX + 4, by, 140, 30);
             edit.Click += (o, e) => { if (grid.CurrentCell != null) EditKey(ActionAt(grid.CurrentCell.RowIndex, grid.CurrentCell.ColumnIndex)); };
-            var modern = Theme.Button(T.Get("keys_modern"));
-            modern.Bounds = new Rectangle(344, by, 160, 30);
-            modern.Click += (o, e) => { options.Apply(GameOptions.ModernLayout()); FillKeys(); };
-            var original = Theme.Button(T.Get("keys_original"));
-            original.Bounds = new Rectangle(512, by, 152, 30);
+            var original = new RetroButton { Text = T.Get("keys_original") };
+            original.Bounds = new Rectangle(RowX + RowW - 4 - 150, by, 150, 30);
             original.Click += (o, e) => { options.Apply(GameOptions.OriginalLayout()); FillKeys(); };
+            var modern = new RetroButton { Text = T.Get("keys_modern") };
+            modern.Bounds = new Rectangle(original.Left - 8 - 160, by, 160, 30);
+            modern.Click += (o, e) => { options.Apply(GameOptions.ModernLayout()); FillKeys(); };
             foreach (var b in new[] { edit, modern, original })
                 b.Enabled = options.Loaded;
             p.Controls.AddRange(new Control[] { edit, modern, original });
@@ -406,33 +589,20 @@ namespace CoCHD
         {
             int y;
             var p = NewPage(T.Get("nav_pad"), out y);
-            chkPad = Theme.Check(T.Get("pad_enable"));
+            chkPad = new RetroToggle();
+            var row = NewRow(p, ref y, T.Get("pad_enable"), chkPad);
             chkPad.CheckedChanged += (o, e) => UpdatePadUi();
-            chkPad.Location = new Point(28, y);
-            p.Controls.Add(chkPad);
             lblPadStatus = Theme.Label("", Theme.Bold, Theme.TextDim);
-            lblPadStatus.Location = new Point(230, y + 3);
-            p.Controls.Add(lblPadStatus);
-            y += 26;
-            var h = Theme.Label(T.Get("pad_hint"), Theme.Small, Theme.TextDim);
-            h.Location = new Point(50, y - 4);
-            p.Controls.Add(h);
-            y += 26;
+            lblPadStatus.Tag = "value";
+            lblPadStatus.Location = new Point(ValueX + 92, (RowH - 18) / 2);
+            row.Controls.Add(lblPadStatus);
 
             slPadLook = Slider(p, ref y, T.Get("pad_look"), 60, 400, out lblPadLook);
             slPadLook.ValueChanged += (o, e) => UpdatePadUi();
-            y += 6;
-            chkPadInvert = Theme.Check(T.Get("pad_invert"));
-            CheckRow(p, ref y, chkPadInvert);
+            chkPadInvert = Toggle(p, ref y, T.Get("pad_invert"));
+            y += 4;
 
-            var lt = Theme.Label(T.Get("pad_layout"), Theme.Display(11f), Theme.Brass);
-            lt.Location = new Point(28, y + 2);
-            p.Controls.Add(lt);
-            var lh = Theme.Label(T.Get("pad_layout_hint"), Theme.Small, Theme.TextDim);
-            lh.Location = new Point(230, y + 5);
-            p.Controls.Add(lh);
-            y += 28;
-
+            SubHead(p, ref y, T.Get("pad_layout"), T.Get("pad_layout_hint"));
             Func<string, string> act = id => GameOptions.Action(id).Name;
             var rows = new[]
             {
@@ -447,9 +617,9 @@ namespace CoCHD
                 new[] { T.Get("pad_y"), act("reload"), T.Get("pad_dleft"), act("leanl") },
                 new[] { "", "", T.Get("pad_dright"), act("leanr") },
             };
-            var layout = Table(4, rows.Length, false, 21, 29);
-            layout.Location = new Point(24, y);
-            layout.Width = 640;
+            var layout = Table(4, rows.Length, false, 24, 26);
+            layout.Location = new Point(RowX + 4, y);
+            layout.Width = RowW - 8;
             foreach (var r in rows)
                 layout.Rows.Add(r[0], r[1], r[2], r[3]);
             layout.TabStop = false;
@@ -463,13 +633,11 @@ namespace CoCHD
         {
             int y;
             var p = NewPage(T.Get("nav_game"), out y);
-            cbLanguage = Options(320, "English", "English", "Deutsch", "Deutsch", "Francais", "Français");
-            Row(p, ref y, T.Get("ga_lang"), cbLanguage);
-            chkSkipIntro = Theme.Check(T.Get("ga_intro"));
-            CheckRow(p, ref y, chkSkipIntro, T.Get("ga_intro_hint"));
-            y += 8;
-            var saves = Theme.Button(T.Get("ga_saves"));
-            saves.Bounds = new Rectangle(28, y, 260, 30);
+            cbLanguage = ComboRow(p, ref y, T.Get("ga_lang"), Options("English", "English", "Deutsch", "Deutsch", "Francais", "Français"));
+            chkSkipIntro = Toggle(p, ref y, T.Get("ga_intro"));
+            y += 12;
+            var saves = new RetroButton { Text = T.Get("ga_saves") };
+            saves.Bounds = new Rectangle(RowX + 8, y, 240, 32);
             saves.Click += (o, e) =>
             {
                 var d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), @"Bethesda\Call of Cthulhu");
@@ -494,13 +662,12 @@ namespace CoCHD
             lines.Add("");
             lines.Add(T.Get("info_components"));
             var text = Theme.Label(string.Join("\n", lines));
-            text.MaximumSize = new Size(640, 0);
-            text.Location = new Point(28, y);
+            text.MaximumSize = new Size(RowW - 16, 0);
+            text.Location = new Point(RowX + 8, y);
             p.Controls.Add(text);
-            y += Theme.Unscaled(text.PreferredHeight) + 18;
+            y += Theme.Unscaled(text.PreferredHeight) + 14;
             // language: the window is rebuilt in the new language (settings are saved first)
-            var cbLang = Options(320, "auto", T.Get("lang_auto"), "en", "English", "de", "Deutsch");
-            Row(p, ref y, T.Get("info_lang"), cbLang);
+            var cbLang = ComboRow(p, ref y, T.Get("info_lang"), Options("auto", T.Get("lang_auto"), "en", "English", "de", "Deutsch"));
             Select(cbLang, T.Language);
             cbLang.SelectedIndexChanged += (o, e) =>
             {
@@ -512,19 +679,20 @@ namespace CoCHD
                 try { T.SaveLanguage(dir, lang); } catch (Exception) { }
                 Application.Restart();
             };
-            y += 8;
-            var open = Theme.Button(T.Get("info_open"));
-            open.Bounds = new Rectangle(28, Math.Max(y, 330), 200, 30);
+            y += 12;
+            int bw = (RowW - 16 - 16) / 3;
+            var open = new RetroButton { Text = T.Get("info_open") };
+            open.Bounds = new Rectangle(RowX + 8, y, bw, 32);
             open.Click += (o, e) => Process.Start("explorer.exe", "\"" + dir + "\"");
-            var readme = Theme.Button(T.Get("info_readme"));
-            readme.Bounds = new Rectangle(236, open.Top, 200, 30);
+            var readme = new RetroButton { Text = T.Get("info_readme") };
+            readme.Bounds = new Rectangle(open.Right + 8, y, bw, 32);
             readme.Click += (o, e) =>
             {
                 var r = Path.Combine(dir, @"_HDPatch\README.txt");
                 if (File.Exists(r)) Process.Start("notepad.exe", "\"" + r + "\"");
             };
-            var remove = Theme.Button(T.Get("info_uninstall"));
-            remove.Bounds = new Rectangle(444, open.Top, 200, 30);
+            var remove = new RetroButton { Text = T.Get("info_uninstall") };
+            remove.Bounds = new Rectangle(readme.Right + 8, y, bw, 32);
             remove.Click += (o, e) =>
             {
                 // the uninstaller replaces this launcher with the original: start it, then get out of its way
@@ -548,7 +716,7 @@ namespace CoCHD
             Select(cbAniso, s.Anisotropy <= 1 ? "0" : s.Anisotropy.ToString(Inv));
             chkVSync.Checked = s.VSync;
             chkStretch.Checked = s.StretchFullscreenImages;
-            chkGrain.Checked = !s.FilmGrain;
+            chkGrain.Checked = s.FilmGrain;
 
             chkSubtitles.Checked = s.Subtitles;
 
@@ -575,7 +743,7 @@ namespace CoCHD
             s.Anisotropy = int.Parse(Value(cbAniso), Inv);
             s.VSync = chkVSync.Checked;
             s.StretchFullscreenImages = chkStretch.Checked;
-            s.FilmGrain = !chkGrain.Checked;
+            s.FilmGrain = chkGrain.Checked;
 
             s.Subtitles = chkSubtitles.Checked;
 
@@ -603,11 +771,12 @@ namespace CoCHD
             lblPadLook.Text = slPadLook.Value + " °/s";
         }
 
-        void UpdatePadStatus()
+        void UpdatePadStatus(PadKind kind)
         {
-            var kind = Gamepad.Detect();
-            bool on = kind != Gamepad.Kind.None;
-            lblPadStatus.Text = kind == Gamepad.Kind.PlayStation ? T.Get("pad_on_ps") : on ? T.Get("pad_on") : T.Get("pad_off");
+            bool on = kind != PadKind.None;
+            var text = kind == PadKind.PlayStation ? T.Get("pad_on_ps") : on ? T.Get("pad_on") : T.Get("pad_off");
+            if (lblPadStatus.Text != text)
+                lblPadStatus.Text = text;
             lblPadStatus.ForeColor = on ? Theme.Good : Theme.TextDim;
         }
 
@@ -660,6 +829,159 @@ namespace CoCHD
             }
         }
 
+        // ---- controller ----------------------------------------------------------------------------
+
+        // The launcher with a controller: d-pad / left stick up-down moves through the page (and the buttons at
+        // the bottom), left-right changes a list, slider or switch, A presses / switches, LB / RB change pages,
+        // Y applies, Start plays.
+        int repeatDir;
+        DateTime repeatAt;
+
+        void PollPad()
+        {
+            if (snapshot || !Visible)
+                return;
+            var p = pads.Poll();
+            var k = pads.Kind;
+            ShowPadHints(k);
+            UpdatePadStatus(k);
+            var last = lastPad;
+            lastPad = p;
+            if (!ContainsFocus || Form.ActiveForm != this || k == PadKind.None)
+                return;
+
+            Func<ushort, bool> pressed = b => p.Has(b) && !last.Has(b);
+            if (pressed(Pads.Start)) { Play(); return; }
+            if (pressed(Pads.LB)) { ShowPage((page + pages.Count - 1) % pages.Count); FocusFirst(); return; }
+            if (pressed(Pads.RB)) { ShowPage((page + 1) % pages.Count); FocusFirst(); return; }
+            if (pressed(Pads.Y)) { if (SaveAll()) SetStatus(T.Get("st_saved"), Theme.Good); return; }
+            if (pressed(Pads.A)) { Activate(ActiveLeaf()); return; }
+
+            // directions with key repeat (first after 400 ms, then every 110 ms)
+            int dir = 0;
+            const int dz = 16000;
+            if (p.Has(Pads.DPadUp) || p.LY > dz) dir = 1;
+            else if (p.Has(Pads.DPadDown) || p.LY < -dz) dir = 2;
+            else if (p.Has(Pads.DPadLeft) || p.LX < -dz) dir = 3;
+            else if (p.Has(Pads.DPadRight) || p.LX > dz) dir = 4;
+            if (dir == 0)
+            {
+                repeatDir = 0;
+                return;
+            }
+            var now = DateTime.UtcNow;
+            if (dir == repeatDir && now < repeatAt)
+                return;
+            repeatAt = now.AddMilliseconds(dir == repeatDir ? 110 : 400);
+            repeatDir = dir;
+            if (dir <= 2)
+                MoveFocus(dir == 2);
+            else
+                Adjust(ActiveLeaf(), dir == 4 ? 1 : -1);
+        }
+
+        /// <summary>The control that really holds the focus (ActiveControl stops at nested containers).</summary>
+        Control ActiveLeaf()
+        {
+            Control c = ActiveControl;
+            var container = c as ContainerControl;
+            while (container != null && container.ActiveControl != null)
+            {
+                c = container.ActiveControl;
+                container = c as ContainerControl;
+            }
+            return c;
+        }
+
+        /// <summary>Selectable controls of the visible page, top to bottom, then the buttons at the bottom.</summary>
+        List<Control> FocusRing()
+        {
+            var list = new List<Control>();
+            Collect(pages[page], list);
+            // rows are nested panels: order by the position on screen
+            list.Sort((a, b) =>
+            {
+                var pa = a.PointToScreen(Point.Empty);
+                var pb = b.PointToScreen(Point.Empty);
+                return pa.Y != pb.Y ? pa.Y.CompareTo(pb.Y) : pa.X.CompareTo(pb.X);
+            });
+            var buttons = new List<Control>();
+            Collect(bottom, buttons);
+            buttons.Sort((a, b) => a.Left.CompareTo(b.Left));
+            list.AddRange(buttons);
+            return list;
+        }
+
+        static void Collect(Control parent, List<Control> list)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                if (!c.Visible || !c.Enabled)
+                    continue;
+                if (c is RetroButton || c is CheckBox || c is RetroCombo || c is RetroSlider)
+                    list.Add(c);
+                else if (c.HasChildren)
+                    Collect(c, list);
+            }
+        }
+
+        void FocusFirst()
+        {
+            var ring = FocusRing();
+            if (ring.Count > 0)
+                ring[0].Focus();
+        }
+
+        void MoveFocus(bool down)
+        {
+            var ring = FocusRing();
+            if (ring.Count == 0)
+                return;
+            int i = ring.IndexOf(ActiveLeaf());
+            if (i < 0)
+                i = down ? -1 : 0;
+            i = (i + (down ? 1 : -1) + ring.Count) % ring.Count;
+            ring[i].Focus();
+        }
+
+        void Activate(Control c)
+        {
+            var box = c as CheckBox;
+            if (box != null) { box.Checked = !box.Checked; return; }
+            var button = c as RetroButton;
+            if (button != null && button.Parent != null && navButtons.Contains(button)) { button.PerformClick(); FocusFirst(); return; }
+            if (button != null) { button.PerformClick(); return; }
+            var combo = c as RetroCombo;
+            if (combo != null && combo.Items.Count > 0) { combo.SelectedIndex = (combo.SelectedIndex + 1) % combo.Items.Count; return; }
+            if (c == null || !FocusRing().Contains(c))
+                FocusFirst();
+        }
+
+        void Adjust(Control c, int step)
+        {
+            var toggle = c as CheckBox;
+            if (toggle != null)
+            {
+                toggle.Checked = step > 0;
+                return;
+            }
+            var combo = c as RetroCombo;
+            if (combo != null)
+            {
+                combo.Step(step);
+                return;
+            }
+            var slider = c as RetroSlider;
+            if (slider != null)
+            {
+                slider.Value += step * Math.Max(1, (slider.Maximum - slider.Minimum) / 30);
+                return;
+            }
+            // in the bottom row: left / right moves between the buttons
+            if (c is RetroButton && c.Parent == bottom)
+                MoveFocus(step > 0);
+        }
+
         // ---- actions -------------------------------------------------------------------------------
 
         bool SaveAll()
@@ -689,6 +1011,7 @@ namespace CoCHD
                 return;
             try
             {
+                padTimer.Stop();
                 // The game needs the foreground at startup. Let it take it, and only close once its
                 // window is in front - closing earlier hands the focus to whatever window was before.
                 NativeMethods.AllowSetForegroundWindow(-1);
@@ -711,6 +1034,7 @@ namespace CoCHD
             catch (Exception ex)
             {
                 Show();
+                padTimer.Start();
                 MessageBox.Show(this, T.Get("err_start", ex.Message), Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
@@ -744,27 +1068,99 @@ namespace CoCHD
             statusTimer.Start();
         }
 
+        /// <summary>
+        /// Renders every page to PNG files - the window content only, and as seen with a controller:
+        /// button hints at the bottom, the second row of each page lit.
+        /// </summary>
         public void Snapshot(string folder)
         {
+            snapshot = true;
+            padTimer.Stop();
             Directory.CreateDirectory(folder);
+            status.Text = "";
+            ActiveControl = null;
+            ShowPadHints(PadKind.Xbox);
+            UpdatePadStatus(PadKind.Xbox);
             for (int i = 0; i < pages.Count; i++)
             {
                 ShowPage(i);
+                var rows = new List<RowPanel>();
+                foreach (Control c in pages[i].Controls)
+                    if (c is RowPanel)
+                        rows.Add((RowPanel)c);
+                rows.Sort((a, b) => a.Top.CompareTo(b.Top));
+                foreach (var r in rows)
+                    r.Lit = false;
+                if (rows.Count > 1)
+                    rows[1].Lit = true;
                 Refresh();
                 using (var bmp = new Bitmap(Width, Height))
                 {
                     DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
                     bmp.Save(Path.Combine(folder, "launcher_" + i + ".png"), System.Drawing.Imaging.ImageFormat.Png);
                 }
+                if (rows.Count > 1)
+                    rows[1].Lit = false;
             }
             Close();
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            padTimer.Stop();
+            pads.Dispose();
             if (banner != null)
                 banner.Dispose();
             base.OnFormClosed(e);
+        }
+    }
+
+    /// <summary>Panel that paints without flicker (the page backgrounds are gradients and glass).</summary>
+    class DoubleBufferedPanel : Panel
+    {
+        public DoubleBufferedPanel()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
+        }
+    }
+
+    /// <summary>A round gel button of the title bar (minimize, close) with its symbol; darker under the mouse.</summary>
+    class TitleDot : Control
+    {
+        public Theme.GelColors Colors;
+        public string Symbol;
+        bool hover;
+
+        public TitleDot()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+            TabStop = false;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            var r = Theme.Inner(this);
+            Theme.Gel(g, r, r.Height / 2f, Colors, Color.FromArgb(120, 0, 0, 0));
+            using (var p = new Pen(hover ? Color.FromArgb(240, 30, 12, 0) : Color.FromArgb(170, 50, 25, 0), Math.Max(1.5f, Theme.Scale * 1.6f)))
+            {
+                p.StartCap = p.EndCap = LineCap.Round;
+                float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, s = r.Width * 0.22f;
+                if (Symbol == "x")
+                {
+                    g.DrawLine(p, cx - s, cy - s, cx + s, cy + s);
+                    g.DrawLine(p, cx - s, cy + s, cx + s, cy - s);
+                }
+                else
+                    g.DrawLine(p, cx - s, cy, cx + s, cy);
+            }
         }
     }
 

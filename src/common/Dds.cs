@@ -78,8 +78,8 @@ namespace CoCHD
             return (r << 16) | (g << 8) | bl;
         }
 
-        /// <summary>Old-photograph look: sepia tone, slight contrast lift and a dark vignette.</summary>
-        public static void Sepia(Bitmap bmp, float vignette = 0.75f)
+        /// <summary>Moonlit-sea look: sea-green tone, slight contrast lift and a dark vignette.</summary>
+        public static void Tone(Bitmap bmp, float vignette = 0.75f, double fadeLeft = 0.55)
         {
             int w = bmp.Width, h = bmp.Height;
             var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
@@ -99,8 +99,11 @@ namespace CoCHD
                     double v = 1.0 - vignette * Math.Min(1.0, (dx * dx + dy * dy) * 0.55);
                     double grain = (rnd.NextDouble() - 0.5) * 0.05;
                     l = Math.Max(0, Math.Min(1, l * v + grain));
-                    int nr = (int)(255 * Math.Min(1, l * 1.07)), ng = (int)(255 * Math.Min(1, l * 0.93)), nb = (int)(255 * Math.Min(1, l * 0.72));
-                    px[y * w + x] = (int)(0xFF000000 | (uint)(nr << 16 | ng << 8 | nb));
+                    int nr = (int)(255 * Math.Min(1, l * 0.74)), ng = (int)(255 * Math.Min(1, l * 1.02)), nb = (int)(255 * Math.Min(1, l * 0.90));
+                    // the left part fades out, so the photo melts into whatever is painted under it
+                    double t = Math.Min(1.0, x / (w * fadeLeft + 1e-9));
+                    uint alpha = (uint)(255 * t * t * (3 - 2 * t));
+                    px[y * w + x] = (int)(alpha << 24 | (uint)(nr << 16 | ng << 8 | nb));
                 }
             }
             for (int y = 0; y < h; y++)

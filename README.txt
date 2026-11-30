@@ -1,4 +1,4 @@
-Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.2.2
+Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.3
 ================================================================
 
 DEUTSCH
@@ -11,6 +11,8 @@ Installation
   (Desktop / Startmenü) oder wie gewohnt über GOG Galaxy starten - der Patch ist immer aktiv.
   Der neue Launcher ersetzt den Original-Launcher (CoCDCoTELauncher.exe, wird gesichert); auch
   der GOG-Galaxy-Eintrag "Settings" öffnet ihn.
+  Der Launcher lässt sich auch mit dem Controller bedienen: Steuerkreuz/Stick wählt und ändert,
+  A schaltet, LB/RB wechselt die Seite, Y übernimmt, Start spielt.
   Deinstallation: Startmenü "Call of Cthulhu - HD Patch entfernen", Launcher -> Info ->
   "HD-Patch deinstallieren", Windows "Apps & Features" oder das Setup erneut starten. Alle
   Originaldateien werden wiederhergestellt; Spielstände und Einstellungen bleiben erhalten.
@@ -95,8 +97,9 @@ ENGLISH
 For the GOG release on Windows 10/11. Run CoCHD_Setup.exe: it finds the game, checks the files
 and installs. Start the game with "Call of Cthulhu - HD Launcher" or from GOG Galaxy as usual;
 the patch is active either way. The new launcher replaces CoCDCoTELauncher.exe (backed up), so
-GOG Galaxy's "Settings" entry opens it too. Uninstall via Windows "Apps & Features" (restores
-every original file, keeps savegames and settings).
+GOG Galaxy's "Settings" entry opens it too. The launcher works with a controller too (d-pad/stick
+select and change, A switches, LB/RB change the page, Y applies, Start plays). Uninstall via
+Windows "Apps & Features" (restores every original file, keeps savegames and settings).
 
 Graphics: automatic resolution from the monitor on every start (capped at 3276 px width, the
 inventory breaks beyond - 4K renders at 3200x1800 and is scaled), ThirteenAG's widescreen fix,
@@ -118,6 +121,8 @@ the pointer (the d-pad selects entries like the arrow keys), A confirms, Start g
 
 Versionen / versions
 --------------------
+  1.3  Neuer Launcher-Look (Gel und Glas), Launcher mit dem Controller bedienbar, An/Aus-Schalter /
+       new launcher look (gel and glass), launcher usable with a controller, on/off switches
   1.2.2  Launcher und Setup ohne Fremdlogo / launcher and setup without a third-party logo
   1.2.1  Lizenz jetzt PolyForm Noncommercial 1.0.0 (nicht kommerziell, Namensnennung) /
          license now PolyForm Noncommercial 1.0.0 (non-commercial, credit required)

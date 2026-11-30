@@ -5,7 +5,7 @@ namespace CoCHD
 {
     static class Version
     {
-        public const string Text = "1.2.2";
+        public const string Text = "1.3";
     }
 
     /// <summary>UI texts, German or English: the Windows display language, or the choice under Info.</summary>
@@ -64,6 +64,13 @@ namespace CoCHD
             { "btn_play", new[] { "SPIELEN", "PLAY" } },
             { "btn_apply", new[] { "Übernehmen", "Apply" } },
             { "btn_close", new[] { "Schließen", "Close" } },
+            { "tg_on", new[] { "An", "On" } },
+            { "tg_off", new[] { "Aus", "Off" } },
+            { "hint_page", new[] { "Seite", "Page" } },
+            { "hint_select", new[] { "Wählen", "Select" } },
+            { "hint_apply", new[] { "Übernehmen", "Apply" } },
+            { "hint_play", new[] { "Spielen", "Play" } },
+            { "win_min", new[] { "Minimieren", "Minimize" } },
             { "opt_custom", new[] { "Eigene Einstellung ({0})", "Custom ({0})" } },
 
             // graphics
@@ -80,9 +87,8 @@ namespace CoCHD
             { "gfx_af_off", new[] { "Trilinear", "Trilinear" } },
             { "gfx_af_x", new[] { "{0}x anisotrop", "{0}x anisotropic" } },
             { "gfx_vsync", new[] { "VSync", "VSync" } },
-            { "gfx_vsync_hint", new[] { "Maximal 60 fps – mehr verträgt das Spiel nicht.", "Capped at 60 fps - the game can't handle more." } },
             { "gfx_stretch", new[] { "Menübilder bildschirmfüllend", "Full-screen menu images" } },
-            { "gfx_grain", new[] { "Filmkorn- und Filmkratzer-Effekte deaktivieren", "Disable film grain and scratch effects" } },
+            { "gfx_grain", new[] { "Filmkorn und Filmkratzer", "Film grain and scratches" } },
 
             // sound
             { "au_windows", new[] { "Lautsprecher", "Speakers" } },
@@ -126,7 +132,6 @@ namespace CoCHD
             { "pad_on", new[] { "Controller verbunden.", "Controller connected." } },
             { "pad_on_ps", new[] { "PlayStation-Controller verbunden.", "PlayStation controller connected." } },
             { "pad_off", new[] { "Kein Controller gefunden.", "No controller found." } },
-            { "pad_hint", new[] { "Xbox, DualShock 4 und DualSense – per USB oder Bluetooth.", "Xbox, DualShock 4 and DualSense – USB or Bluetooth." } },
             { "pad_look", new[] { "Kamera-Tempo", "Camera speed" } },
             { "pad_invert", new[] { "Kamera vertikal umkehren", "Invert camera vertically" } },
             { "pad_layout", new[] { "Belegung", "Layout" } },
@@ -153,7 +158,6 @@ namespace CoCHD
             // game
             { "ga_lang", new[] { "Spielsprache", "Game language" } },
             { "ga_intro", new[] { "Intros überspringen", "Skip intros" } },
-            { "ga_intro_hint", new[] { "Story-Videos bleiben.", "Story videos stay." } },
             { "ga_saves", new[] { "Spielstände öffnen", "Open savegames" } },
 
             // info
