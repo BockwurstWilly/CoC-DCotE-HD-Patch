@@ -52,7 +52,7 @@ namespace CoCHD
         Label lblPadLook, lblPadStatus;
         // game
         RetroCombo cbLanguage;
-        CheckBox chkSkipIntro;
+        CheckBox chkSkipIntro, chkSaveTime;
 
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -670,7 +670,9 @@ namespace CoCHD
             var p = NewPage(T.Get("nav_game"), out y);
             cbLanguage = ComboRow(p, ref y, T.Get("ga_lang"), Options("English", "English", "Deutsch", "Deutsch", "Francais", "Français"));
             chkSkipIntro = Toggle(p, ref y, T.Get("ga_intro"));
-            y += 12;
+            chkSaveTime = Toggle(p, ref y, T.Get("ga_savetime"));
+            Note(p, ref y, T.Get("ga_savetime_note"));
+            y += 4;
             var saves = new RetroButton { Text = T.Get("ga_saves") };
             saves.Bounds = new Rectangle(RowX + 8, y, 240, 32);
             saves.Click += (o, e) =>
@@ -778,6 +780,7 @@ namespace CoCHD
 
             Select(cbLanguage, s.Language);
             chkSkipIntro.Checked = s.SkipIntro;
+            chkSaveTime.Checked = s.SaveTime24h;
             UpdateMouseUi();
             UpdatePadUi();
         }
@@ -810,6 +813,7 @@ namespace CoCHD
 
             s.Language = Value(cbLanguage);
             s.SkipIntro = chkSkipIntro.Checked;
+            s.SaveTime24h = chkSaveTime.Checked;
         }
 
         void UpdateMouseUi()

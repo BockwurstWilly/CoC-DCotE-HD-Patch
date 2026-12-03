@@ -162,6 +162,8 @@ namespace CoCHD
             // game
             { "ga_lang", new[] { "Spielsprache", "Game language" } },
             { "ga_intro", new[] { "Intros überspringen", "Skip intros" } },
+            { "ga_savetime", new[] { "Spielstände mit 24-Stunden-Zeit", "24-hour time in save names" } },
+            { "ga_savetime_note", new[] { "Mit 12-Stunden-Format (AM/PM) überschreibt das Spiel volle Speicherplätze nicht. Gilt nur für das Spiel, nicht für Windows.", "With a 12-hour (AM/PM) Windows time format the game does not overwrite full save slots. Applies to the game only, not to Windows." } },
             { "ga_saves", new[] { "Spielstände öffnen", "Open savegames" } },
 
             // info

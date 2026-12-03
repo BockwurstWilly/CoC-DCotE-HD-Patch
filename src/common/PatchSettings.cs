@@ -45,6 +45,7 @@ namespace CoCHD
         public bool Subtitles = true;
         public string Language = "English";     // English | Deutsch | Francais
         public bool SkipIntro;
+        public bool SaveTime24h = true;         // [Game] SaveTime24h: save names with a 24-hour time
 
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -63,6 +64,7 @@ namespace CoCHD
             s.Pad = ParseInt(hd.Get("Pad", "Enabled"), 1) != 0;
             s.PadLook = ParseDouble(hd.Get("Pad", "LookSpeed"), s.PadLook);
             s.PadInvert = ParseInt(hd.Get("Pad", "InvertY"), 0) != 0;
+            s.SaveTime24h = ParseInt(hd.Get("Game", "SaveTime24h"), 1) != 0;
 
             var wfp = IniDoc.Load(Path.Combine(dir, WfpIni));
             s.StretchFullscreenImages = ParseInt(wfp.Get("MAIN", "StretchFullscreenImages"), 1) != 0;
@@ -95,6 +97,7 @@ namespace CoCHD
             hd.Set("Pad", "Enabled", Pad ? "1" : "0");
             hd.Set("Pad", "LookSpeed", PadLook.ToString("0", Inv));
             hd.Set("Pad", "InvertY", PadInvert ? "1" : "0");
+            hd.Set("Game", "SaveTime24h", SaveTime24h ? "1" : "0");
             hd.Save();
 
             var wfp = IniDoc.Load(Path.Combine(Dir, WfpIni));

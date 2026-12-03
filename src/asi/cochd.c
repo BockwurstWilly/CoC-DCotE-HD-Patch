@@ -48,6 +48,14 @@
  *    the same look scale as the mouse); in menus both sticks move the menu cursor, A clicks,
  *    B / Start go back. "In play" = the player's look controller ran within the last 300 ms.
  *
+ * 7. Save names. A save is a folder "<chapter> <date> <time>" in Documents\Bethesda\Call of Cthulhu,
+ *    the time from GetTimeFormatA in the user's long time format. With a 12-hour format
+ *    ("h:mm:ss tt") saves are not overwritten once every slot is full; with "H:mm:ss" they are.
+ *    [Game] SaveTime24h=1 answers that one call with "H:mm:ss", whatever Windows is set to.
+ *    Save names are also limited to 63 characters (HfeStorage eMaxNameSize); the 24-hour time
+ *    keeps them 3 characters shorter. With [Debug] Log=1 every folder and file the game creates
+ *    or deletes under Documents\Bethesda is logged, so a failed overwrite shows up in the log.
+ *
  * Diagnostics: [Debug] Log=1 writes Engine\scripts\CoCHD.log.
  *
  * Build (x86): see build.ps1
@@ -90,6 +98,7 @@ static struct {
     double pad_look, pad_deadzone, pad_curve, pad_cursor;
     BOOL pad_invert, pad_analog;
     BOOL game_gamma;          /* apply the game's gamma ramp ourselves (windowed devices ignore it) */
+    BOOL save_time_24h;       /* save names always with a 24-hour time (12-hour breaks overwriting) */
     BOOL log;
 } cfg;
 
@@ -165,6 +174,8 @@ static void load_settings(void)
     if (cfg.dpi < 50) cfg.dpi = 1600.0;
     if (cfg.scale <= 0) cfg.scale = 1.0;
     if (cfg.yratio <= 0) cfg.yratio = 1.0;
+
+    cfg.save_time_24h = GetPrivateProfileIntA("Game", "SaveTime24h", 1, ini_path) != 0;
 
     cfg.pad = GetPrivateProfileIntA("Pad", "Enabled", 1, ini_path) != 0;
     cfg.pad_look = ini_double("Pad", "LookSpeed", 200.0);
@@ -394,6 +405,68 @@ static LSTATUS WINAPI Hook_SHGetValueA(HKEY key, LPCSTR sub, LPCSTR value, DWORD
         *size = sizeof(DWORD);
     logm("registry %s -> %lu", value, v);
     return ERROR_SUCCESS;
+}
+
+/* ---- save names: 24-hour time --------------------------------------------------------------- */
+
+typedef int (WINAPI *GetTimeFormatA_t)(LCID, DWORD, const SYSTEMTIME *, LPCSTR, LPSTR, int);
+static GetTimeFormatA_t real_GetTimeFormatA;
+
+/* The exe calls GetTimeFormatA only to build a save's name (user default format, no flags). */
+static int WINAPI Hook_GetTimeFormatA(LCID lcid, DWORD flags, const SYSTEMTIME *t, LPCSTR fmt, LPSTR out, int size)
+{
+    int r;
+
+    if (fmt || (flags & (TIME_NOMINUTESORSECONDS | TIME_NOSECONDS)))
+        return real_GetTimeFormatA(lcid, flags, t, fmt, out, size);
+    r = real_GetTimeFormatA(lcid, 0, t, "H:mm:ss", out, size);
+    logm("save time %s", r && out && size ? out : "(failed)");
+    return r;
+}
+
+/* [Debug] Log=1: trace what the game creates and deletes in its save folder (overwrites delete the old save) */
+typedef BOOL (WINAPI *PathOp_t)(LPCSTR);
+typedef BOOL (WINAPI *CreateDirectoryA_t)(LPCSTR, LPSECURITY_ATTRIBUTES);
+static PathOp_t real_RemoveDirectoryA, real_DeleteFileA;
+static CreateDirectoryA_t real_CreateDirectoryA;
+
+static BOOL is_save_path(LPCSTR path)
+{
+    return path && strstr(path, "Bethesda") != NULL;
+}
+
+/* the game reads GetLastError after these, so logging must not change it */
+static void log_save_op(const char *what, LPCSTR path, BOOL ok, DWORD err)
+{
+    const char *name = strrchr(path, '\\');
+
+    logm("save: %s \"%s\" (name %d chars) -> %s (%lu)", what, path, lstrlenA(name ? name + 1 : path),
+         ok ? "ok" : err == ERROR_ALREADY_EXISTS ? "exists" : "FAILED", ok ? 0 : err);
+    SetLastError(err);
+}
+
+static BOOL WINAPI Hook_RemoveDirectoryA(LPCSTR path)
+{
+    BOOL r = real_RemoveDirectoryA(path);
+    if (is_save_path(path))
+        log_save_op("remove dir", path, r, GetLastError());
+    return r;
+}
+
+static BOOL WINAPI Hook_DeleteFileA(LPCSTR path)
+{
+    BOOL r = real_DeleteFileA(path);
+    if (is_save_path(path))
+        log_save_op("delete", path, r, GetLastError());
+    return r;
+}
+
+static BOOL WINAPI Hook_CreateDirectoryA(LPCSTR path, LPSECURITY_ATTRIBUTES sa)
+{
+    BOOL r = real_CreateDirectoryA(path, sa);
+    if (is_save_path(path))
+        log_save_op("create dir", path, r, GetLastError());
+    return r;
 }
 
 /* ---- frame limiter ------------------------------------------------------------------------- */
@@ -1986,6 +2059,13 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         choose_mode();
         real_SHGetValueA = (SHGetValueA_t)patch_iat("SHLWAPI.dll", "SHGetValueA", Hook_SHGetValueA);
         real_Direct3DCreate9 = (Direct3DCreate9_t)patch_iat("d3d9.dll", "Direct3DCreate9", Hook_Direct3DCreate9);
+        if (cfg.save_time_24h)
+            real_GetTimeFormatA = (GetTimeFormatA_t)patch_iat("KERNEL32.dll", "GetTimeFormatA", Hook_GetTimeFormatA);
+        if (cfg.log) {
+            real_RemoveDirectoryA = (PathOp_t)patch_iat("KERNEL32.dll", "RemoveDirectoryA", Hook_RemoveDirectoryA);
+            real_DeleteFileA = (PathOp_t)patch_iat("KERNEL32.dll", "DeleteFileA", Hook_DeleteFileA);
+            real_CreateDirectoryA = (CreateDirectoryA_t)patch_iat("KERNEL32.dll", "CreateDirectoryA", Hook_CreateDirectoryA);
+        }
         if (cfg.pad) {
             HMODULE x = LoadLibraryA("xinput1_4.dll");
             if (!x) x = LoadLibraryA("xinput1_3.dll");
@@ -2005,8 +2085,9 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
             real_FMOD_System_Init = (FMOD_System_Init_t)patch_iat("fmodex.dll", "FMOD_System_Init", Hook_FMOD_System_Init);
             real_FMOD_CreateSound = (FMOD_CreateSound_t)patch_iat("fmodex.dll", "FMOD_System_CreateSound", Hook_FMOD_CreateSound);
         }
-        logm("hooks: SHGetValueA %p, Direct3DCreate9 %p, DirectInput8Create %p, XInput %p", (void *)real_SHGetValueA,
-             (void *)real_Direct3DCreate9, (void *)real_DirectInput8Create, (void *)xinput_get);
+        logm("hooks: SHGetValueA %p, Direct3DCreate9 %p, DirectInput8Create %p, XInput %p, GetTimeFormatA %p",
+             (void *)real_SHGetValueA, (void *)real_Direct3DCreate9, (void *)real_DirectInput8Create, (void *)xinput_get,
+             (void *)real_GetTimeFormatA);
         patch_mouse();
         if (cfg.pad && cfg.pad_analog)
             patch_walk_direction();
