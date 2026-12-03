@@ -1,4 +1,4 @@
-Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.3
+Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.3.1
 ================================================================
 
 DEUTSCH
@@ -121,6 +121,10 @@ the pointer (the d-pad selects entries like the arrow keys), A confirms, Start g
 
 Versionen / versions
 --------------------
+  1.3.1  Auflösung höchstens 2808 Pixel breit (getestet; 3276 zerbrach das Inventar), breitere
+         Monitore in 2808 Pixel Breite (4K: 2808 x 1580), eigene Auflösung im Launcher /
+         resolution capped at 2808 px width (tested; 3276 broke the inventory), wider monitors at
+         2808 px (4K: 2808 x 1580), custom resolution in the launcher
   1.3  Neuer Launcher-Look (Gel und Glas), Launcher mit dem Controller bedienbar, An/Aus-Schalter /
        new launcher look (gel and glass), launcher usable with a controller, on/off switches
   1.2.2  Launcher und Setup ohne Fremdlogo / launcher and setup without a third-party logo

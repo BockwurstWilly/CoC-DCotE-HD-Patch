@@ -5,7 +5,7 @@ namespace CoCHD
 {
     static class Version
     {
-        public const string Text = "1.3";
+        public const string Text = "1.3.1";
     }
 
     /// <summary>UI texts, German or English: the Windows display language, or the choice under Info.</summary>
