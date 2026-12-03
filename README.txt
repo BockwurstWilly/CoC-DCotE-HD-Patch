@@ -1,4 +1,4 @@
-Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.3.1
+Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.3.2
 ================================================================
 
 DEUTSCH
@@ -121,6 +121,10 @@ the pointer (the d-pad selects entries like the arrow keys), A confirms, Start g
 
 Versionen / versions
 --------------------
+  1.3.2  Spielstände mit 24-Stunden-Zeit benannt, damit volle Speicherplätze auch mit
+         12-Stunden-Format (AM/PM) überschrieben werden (abschaltbar im Launcher) /
+         save names use a 24-hour time, so full save slots are overwritten with a 12-hour (AM/PM)
+         Windows time format too (switchable in the launcher)
   1.3.1  Auflösung höchstens 2808 Pixel breit (getestet; 3276 zerbrach das Inventar), breitere
          Monitore in 2808 Pixel Breite (4K: 2808 x 1580), eigene Auflösung im Launcher /
          resolution capped at 2808 px width (tested; 3276 broke the inventory), wider monitors at

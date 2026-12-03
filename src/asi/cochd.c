@@ -2046,7 +2046,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         load_settings();
         if (cfg.log)
             log_file = fopen(log_path, "w");
-        logm("CoCHD.asi 1.3.1 - %s", ini_path);
+        logm("CoCHD.asi 1.3.2 - %s", ini_path);
         SetProcessDPIAware();
         timeBeginPeriod(1);
         QueryPerformanceFrequency(&qpc_freq);
