@@ -51,7 +51,7 @@ try {
     $k = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CoCDCotEHDPatch' -ErrorAction SilentlyContinue
     Check ($k -and $k.InstallLocation -eq $GameCopy) 'Apps & Features entry'
     $s = Get-ItemProperty 'HKCU:\Software\Bethesda Softworks\Call Of Cthulhu DCoTE\Settings'
-    Check ($s.MultisampleMode -eq 4 -and $s.VideoModeSet -eq 1 -and $s.ScreenWidth -le 2808) "registry defaults (MSAA $($s.MultisampleMode), $($s.ScreenWidth)x$($s.ScreenHeight))"
+    Check ($s.MultisampleMode -eq 4 -and $s.VideoModeSet -eq 1 -and $s.ScreenWidth -le 3264) "registry defaults (MSAA $($s.MultisampleMode), $($s.ScreenWidth)x$($s.ScreenHeight))"
 
     "== launcher reads the installation"
     $snap = Join-Path $env:TEMP 'cochd_e2e_snap'

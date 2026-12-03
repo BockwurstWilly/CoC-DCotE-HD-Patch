@@ -6,9 +6,10 @@
  * 1. Resolution: the game reads ScreenWidth/ScreenHeight/RefreshRate with SHGetValueA from
  *    HKCU\...\Call Of Cthulhu DCoTE\Settings. With [Display] Resolution=auto these reads return
  *    the monitor's own resolution, so the game always matches the screen, however it is started
- *    (launcher, GOG Galaxy, the exe). Width is capped at 2808 (found by testing): wider than that
- *    the inventory breaks; wider monitors render at 2808 px with the monitor's aspect ratio
- *    (4K: 2808 x 1580), scaled up by Direct3D. An explicit WxH in the ini is used as is.
+ *    (launcher, GOG Galaxy, the exe). Width is capped at 3264: the 2D UI stores pixels * 10 in
+ *    16-bit vertices (at most 3276 px), and past 2808 px the inventory's off-screen panel overflowed
+ *    until it was clamped (patch_ui_quads). Wider monitors render at 3264 px with the monitor's aspect
+ *    ratio (4K: 3264 x 1836), scaled up by Direct3D. An explicit WxH in the ini is used as is.
  *
  * 2. Display mode: [Display] Mode = fullscreen | borderless | windowed. The device is always
  *    windowed: the game resets the device on every focus change without releasing its
@@ -73,7 +74,7 @@
 #include <math.h>
 #include "sony_pad.h"
 
-#define HUD_MAX_WIDTH 2808
+#define HUD_MAX_WIDTH 3264
 
 /* DirectInput's mouse state (dinput.h is not needed for anything else) */
 typedef struct { LONG lX, lY, lZ; BYTE rgbButtons[4]; } DIMOUSESTATE;
@@ -351,6 +352,66 @@ static void choose_mode(void)
     }
     logm("monitor %lux%lu@%lu -> game %lux%lu, display %luHz (%s)", mon_w, mon_h, mon_hz, game_w, game_h, game_hz,
          cfg.mode == MODE_FULLSCREEN ? "fullscreen" : cfg.mode == MODE_BORDERLESS ? "borderless" : "windowed");
+}
+
+/*
+ * The 2D quad builder at 0x4E1210 (arg 2: rect x0, y0, x1, y1 in pixels) packs the rect into 16-bit
+ * vertices as pixels * 10. The inventory draws an off-screen panel from the screen width out to
+ * width * 7/6, which goes past 32767 above 2808 px wide, wraps negative and covers the screen (the
+ * health pulse and the damage model vanish). A copy of the rect clamped to +-3276 px keeps every value
+ * in range; the clamped part is off screen at any width the patch allows (HUD_MAX_WIDTH).
+ */
+#define QUAD_FN 0x4E1210
+#define QUAD_LIMIT 3276.0f
+static float quad_rects[8][4];
+static int quad_next;
+static const BYTE quad_prologue[8] = { 0x83, 0xEC, 0x1C, 0x53, 0x8B, 0x5C, 0x24, 0x28 };
+static const DWORD quad_resume = QUAD_FN + 8;
+
+static const float *__cdecl quad_clamp(const float *r)
+{
+    float *c;
+    int i;
+
+    if (!r || (r[0] <= QUAD_LIMIT && r[0] >= -QUAD_LIMIT && r[1] <= QUAD_LIMIT && r[1] >= -QUAD_LIMIT &&
+               r[2] <= QUAD_LIMIT && r[2] >= -QUAD_LIMIT && r[3] <= QUAD_LIMIT && r[3] >= -QUAD_LIMIT))
+        return r;
+    c = quad_rects[quad_next];
+    quad_next = (quad_next + 1) & 7;
+    for (i = 0; i < 4; i++)
+        c[i] = r[i] > QUAD_LIMIT ? QUAD_LIMIT : r[i] < -QUAD_LIMIT ? -QUAD_LIMIT : r[i];
+    return c;
+}
+
+/* entry of 0x4E1210: swap arg 2 for the clamped copy, then the 8 replaced prologue bytes */
+static __declspec(naked) void quad_wrap(void)
+{
+    __asm {
+        push dword ptr [esp + 8]
+        call quad_clamp
+        add esp, 4
+        mov dword ptr [esp + 8], eax
+        sub esp, 1Ch
+        push ebx
+        mov ebx, dword ptr [esp + 28h]
+        jmp dword ptr [quad_resume]
+    }
+}
+
+static void patch_ui_quads(void)
+{
+    BYTE jmp[8];
+    DWORD rel;
+
+    if (IsBadReadPtr((void *)QUAD_FN, 8) || memcmp((void *)QUAD_FN, quad_prologue, 8) != 0) {
+        logm("UI quad clamp: 0x4E1210 does not match, not installed");
+        return;
+    }
+    rel = (DWORD)quad_wrap - (QUAD_FN + 5);
+    jmp[0] = 0xE9;
+    memcpy(jmp + 1, &rel, 4);
+    jmp[5] = jmp[6] = jmp[7] = 0x90;
+    write_code((void *)QUAD_FN, jmp, 8);
 }
 
 /* fullscreen mode: switch the monitor to game_hz at game start (on) and back at exit (off) - never in between, a mode change loses the device */
@@ -2057,6 +2118,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
             wait_timer = CreateWaitableTimerA(NULL, TRUE, NULL);
 
         choose_mode();
+        patch_ui_quads();
         real_SHGetValueA = (SHGetValueA_t)patch_iat("SHLWAPI.dll", "SHGetValueA", Hook_SHGetValueA);
         real_Direct3DCreate9 = (Direct3DCreate9_t)patch_iat("d3d9.dll", "Direct3DCreate9", Hook_Direct3DCreate9);
         if (cfg.save_time_24h)

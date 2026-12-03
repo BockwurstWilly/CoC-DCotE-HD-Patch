@@ -1,4 +1,4 @@
-Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.3.2
+Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.3.3
 ================================================================
 
 DEUTSCH
@@ -19,8 +19,8 @@ Installation
 
 Grafik
   * Auflösung automatisch passend zum Monitor - bei jedem Start, auch über GOG Galaxy.
-    Ausnahme: Breiter als 2808 Pixel zerbricht das Inventar des Spiels. Auf breiteren Monitoren
-    rechnet das Spiel daher mit 2808 Pixeln Breite im Format des Monitors (4K: 2808 x 1580)
+    Ausnahme: Breiter als 3264 Pixel kann die Spieloberfläche nicht. Auf breiteren Monitoren
+    rechnet das Spiel daher mit 3264 Pixeln Breite im Format des Monitors (4K: 3264 x 1836)
     und wird auf den Monitor skaliert.
   * Widescreen Fix von ThirteenAG: korrektes Bildformat, HUD, Texte, Videos.
   * Anzeigemodus: Vollbild, randloses Fenster oder Fenster - alle Alt+Tab-sicher. Das Original
@@ -101,8 +101,8 @@ GOG Galaxy's "Settings" entry opens it too. The launcher works with a controller
 select and change, A switches, LB/RB change the page, Y applies, Start plays). Uninstall via
 Windows "Apps & Features" (restores every original file, keeps savegames and settings).
 
-Graphics: automatic resolution from the monitor on every start (capped at 2808 px width, the
-inventory breaks beyond - 4K renders at 2808x1580 and is scaled), ThirteenAG's widescreen fix,
+Graphics: automatic resolution from the monitor on every start (capped at 3264 px width, the
+game's UI cannot go beyond - 4K renders at 3264x1836 and is scaled), ThirteenAG's widescreen fix,
 fullscreen (borderless window, monitor switched to 60 Hz while playing - Alt+Tab safe, the
 original crashes) / borderless / windowed, 60 fps lock (the game is unstable above), MSAA, 16x
 anisotropic filtering, Large Address Aware, film grain can be switched off, the in-game brightness
@@ -121,6 +121,10 @@ the pointer (the d-pad selects entries like the arrow keys), A confirms, Start g
 
 Versionen / versions
 --------------------
+  1.3.3  Inventar über 2808 Pixel Breite repariert (Pulsband und Schadensmodell fehlten),
+         Auflösung jetzt bis 3264 Pixel breit (4K: 3264 x 1836) /
+         inventory fixed above 2808 px width (the health pulse and damage model were missing),
+         resolution now up to 3264 px wide (4K: 3264 x 1836)
   1.3.2  Spielstände mit 24-Stunden-Zeit benannt, damit volle Speicherplätze auch mit
          12-Stunden-Format (AM/PM) überschrieben werden (abschaltbar im Launcher) /
          save names use a 24-hour time, so full save slots are overwritten with a 12-hour (AM/PM)

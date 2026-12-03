@@ -15,7 +15,7 @@ namespace CoCHD
     static class Display
     {
         /// <summary>Wider than this breaks the inventory (found by testing; same value as HUD_MAX_WIDTH in CoCHD.asi).</summary>
-        public const int HudMaxWidth = 2808;
+        public const int HudMaxWidth = 3264;
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
         struct DEVMODE
@@ -53,7 +53,7 @@ namespace CoCHD
             return new DisplayMode { Width = dm.dmPelsWidth, Height = dm.dmPelsHeight, Hz = dm.dmDisplayFrequency };
         }
 
-        /// <summary>The launcher's list, largest first: the widest 16:9 size the HUD can handle (2808 x 1580), then the
+        /// <summary>The launcher's list, largest first: the widest 16:9 size the HUD can handle (3264 x 1836), then the
         /// monitor's own 32-bit modes up to that width - wider ones break the inventory and are left out.</summary>
         public static List<DisplayMode> Modes()
         {
@@ -68,7 +68,7 @@ namespace CoCHD
         }
 
         /// <summary>What "auto" renders at: the monitor's resolution, or the HUD maximum width with the monitor's
-        /// aspect ratio (4K: 2808 x 1580). Same formula as choose_mode() in CoCHD.asi.</summary>
+        /// aspect ratio (4K: 3264 x 1836). Same formula as choose_mode() in CoCHD.asi.</summary>
         public static DisplayMode Auto()
         {
             var cur = Current();
