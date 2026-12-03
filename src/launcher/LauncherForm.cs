@@ -34,6 +34,9 @@ namespace CoCHD
 
         // graphics
         RetroCombo cbResolution, cbMode, cbMsaa, cbAniso;
+        TextBox tbResolution;
+        Label lblResolution;
+        const string CustomRes = "custom";
         CheckBox chkVSync, chkStretch, chkGrain;
         // sound
         CheckBox chkSubtitles;
@@ -49,7 +52,7 @@ namespace CoCHD
         Label lblPadLook, lblPadStatus;
         // game
         RetroCombo cbLanguage;
-        CheckBox chkSkipIntro;
+        CheckBox chkSkipIntro, chkSaveTime;
 
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -512,14 +515,36 @@ namespace CoCHD
         {
             int y;
             var p = NewPage(T.Get("nav_gfx"), out y);
-            // only resolutions the game can show are offered (the HUD breaks above 3276 px width)
+            // the list offers the widest 16:9 size the HUD can handle and the monitor's modes up to that width; "custom" takes any WxH
             var auto = Display.Auto();
             var cur = Display.Current();
             cbResolution = Options("auto", T.Get("gfx_res_auto", auto.Width, auto.Height));
             foreach (var m in Display.Modes())
                 cbResolution.Items.Add(new Choice(m.Width + "x" + m.Height, m.ToString()));
+            cbResolution.Items.Add(new Choice(CustomRes, T.Get("gfx_res_custom")));
             ComboRow(p, ref y, T.Get("gfx_res"), cbResolution);
             Hint(p, ref y, T.Get("gfx_res_hint", cur.Width, cur.Height));
+            tbResolution = new TextBox
+            {
+                Width = 120,
+                Font = Theme.Body,
+                BackColor = Theme.PanelLight,
+                ForeColor = Theme.Text,
+                BorderStyle = BorderStyle.FixedSingle,
+            };
+            var resRow = NewRow(p, ref y, T.Get("gfx_res_custom_row"), tbResolution);
+            lblResolution = Theme.Label("", Theme.Small, Theme.TextDim);
+            lblResolution.Tag = "hint"; // keeps its colour when the row lights up
+            lblResolution.Location = new Point(ValueX + tbResolution.Width + 10, (RowH - 14) / 2);
+            resRow.Controls.Add(lblResolution);
+            // typing a resolution selects "custom"
+            tbResolution.TextChanged += (o, e) =>
+            {
+                if (tbResolution.Focused && cbResolution.SelectedItem != null && Value(cbResolution) != CustomRes)
+                    Select(cbResolution, CustomRes);
+                UpdateResolutionUi();
+            };
+            cbResolution.SelectedIndexChanged += (o, e) => UpdateResolutionUi();
             cbMode = ComboRow(p, ref y, T.Get("gfx_mode"), Options("fullscreen", T.Get("gfx_mode_fs"), "borderless", T.Get("gfx_mode_bl"), "windowed", T.Get("gfx_mode_win")));
             cbMsaa = ComboRow(p, ref y, T.Get("gfx_aa"), Options("0", T.Get("gfx_off"), "2", "2x MSAA", "4", "4x MSAA", "8", "8x MSAA"));
             cbAniso = ComboRow(p, ref y, T.Get("gfx_af"), Options("0", T.Get("gfx_af_off"), "4", T.Get("gfx_af_x", 4), "8", T.Get("gfx_af_x", 8), "16", T.Get("gfx_af_x", 16)));
@@ -527,6 +552,16 @@ namespace CoCHD
             chkStretch = Toggle(p, ref y, T.Get("gfx_stretch"));
             chkGrain = Toggle(p, ref y, T.Get("gfx_grain"));
             return p;
+        }
+
+        void UpdateResolutionUi()
+        {
+            DisplayMode m;
+            bool ok = PatchSettings.TryParseCustom(tbResolution.Text, out m);
+            var sel = cbResolution.SelectedItem as Choice;
+            bool custom = sel != null && sel.Value == CustomRes;
+            lblResolution.Text = ok ? T.Get("gfx_res_custom_ok", m.Width, m.Height) : T.Get("gfx_res_custom_bad");
+            lblResolution.ForeColor = custom && !ok ? Theme.Warn : ok && m.Width > Display.HudMaxWidth ? Theme.Warn : Theme.TextDim;
         }
 
         Control BuildAudioPage()
@@ -635,7 +670,9 @@ namespace CoCHD
             var p = NewPage(T.Get("nav_game"), out y);
             cbLanguage = ComboRow(p, ref y, T.Get("ga_lang"), Options("English", "English", "Deutsch", "Deutsch", "Francais", "Français"));
             chkSkipIntro = Toggle(p, ref y, T.Get("ga_intro"));
-            y += 12;
+            chkSaveTime = Toggle(p, ref y, T.Get("ga_savetime"));
+            Note(p, ref y, T.Get("ga_savetime_note"));
+            y += 4;
             var saves = new RetroButton { Text = T.Get("ga_saves") };
             saves.Bounds = new Rectangle(RowX + 8, y, 240, 32);
             saves.Click += (o, e) =>
@@ -710,7 +747,19 @@ namespace CoCHD
 
         void LoadValues()
         {
-            Select(cbResolution, s.Resolution);
+            // an explicit resolution that is not in the list goes into the custom field
+            bool listed = false;
+            foreach (Choice c in cbResolution.Items)
+                listed |= string.Equals(c.Value, s.Resolution, StringComparison.OrdinalIgnoreCase);
+            DisplayMode res;
+            if (!listed && PatchSettings.TryParseCustom(s.Resolution, out res))
+            {
+                tbResolution.Text = res.Width + "x" + res.Height;
+                Select(cbResolution, CustomRes);
+            }
+            else
+                Select(cbResolution, s.Resolution);
+            UpdateResolutionUi();
             Select(cbMode, s.Mode);
             Select(cbMsaa, s.Msaa.ToString(Inv));
             Select(cbAniso, s.Anisotropy <= 1 ? "0" : s.Anisotropy.ToString(Inv));
@@ -731,6 +780,7 @@ namespace CoCHD
 
             Select(cbLanguage, s.Language);
             chkSkipIntro.Checked = s.SkipIntro;
+            chkSaveTime.Checked = s.SaveTime24h;
             UpdateMouseUi();
             UpdatePadUi();
         }
@@ -738,6 +788,12 @@ namespace CoCHD
         void TakeValues()
         {
             s.Resolution = Value(cbResolution);
+            if (s.Resolution == CustomRes)
+            {
+                DisplayMode res;
+                // an unreadable custom value falls back to auto rather than writing garbage into the ini
+                s.Resolution = PatchSettings.TryParseCustom(tbResolution.Text, out res) ? res.Width + "x" + res.Height : "auto";
+            }
             s.Mode = Value(cbMode);
             s.Msaa = int.Parse(Value(cbMsaa), Inv);
             s.Anisotropy = int.Parse(Value(cbAniso), Inv);
@@ -757,6 +813,7 @@ namespace CoCHD
 
             s.Language = Value(cbLanguage);
             s.SkipIntro = chkSkipIntro.Checked;
+            s.SaveTime24h = chkSaveTime.Checked;
         }
 
         void UpdateMouseUi()

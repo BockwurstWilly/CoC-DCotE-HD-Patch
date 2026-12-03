@@ -6,9 +6,10 @@
  * 1. Resolution: the game reads ScreenWidth/ScreenHeight/RefreshRate with SHGetValueA from
  *    HKCU\...\Call Of Cthulhu DCoTE\Settings. With [Display] Resolution=auto these reads return
  *    the monitor's own resolution, so the game always matches the screen, however it is started
- *    (launcher, GOG Galaxy, the exe). Width is capped at 3276: the HUD stores x*10 in a short and
- *    the inventory breaks beyond that; wider monitors get the largest mode of the same aspect
- *    ratio below the cap, scaled up by Direct3D.
+ *    (launcher, GOG Galaxy, the exe). Width is capped at 3264: the 2D UI stores pixels * 10 in
+ *    16-bit vertices (at most 3276 px), and past 2808 px the inventory's off-screen panel overflowed
+ *    until it was clamped (patch_ui_quads). Wider monitors render at 3264 px with the monitor's aspect
+ *    ratio (4K: 3264 x 1836), scaled up by Direct3D. An explicit WxH in the ini is used as is.
  *
  * 2. Display mode: [Display] Mode = fullscreen | borderless | windowed. The device is always
  *    windowed: the game resets the device on every focus change without releasing its
@@ -48,6 +49,14 @@
  *    the same look scale as the mouse); in menus both sticks move the menu cursor, A clicks,
  *    B / Start go back. "In play" = the player's look controller ran within the last 300 ms.
  *
+ * 7. Save names. A save is a folder "<chapter> <date> <time>" in Documents\Bethesda\Call of Cthulhu,
+ *    the time from GetTimeFormatA in the user's long time format. With a 12-hour format
+ *    ("h:mm:ss tt") saves are not overwritten once every slot is full; with "H:mm:ss" they are.
+ *    [Game] SaveTime24h=1 answers that one call with "H:mm:ss", whatever Windows is set to.
+ *    Save names are also limited to 63 characters (HfeStorage eMaxNameSize); the 24-hour time
+ *    keeps them 3 characters shorter. With [Debug] Log=1 every folder and file the game creates
+ *    or deletes under Documents\Bethesda is logged, so a failed overwrite shows up in the log.
+ *
  * Diagnostics: [Debug] Log=1 writes Engine\scripts\CoCHD.log.
  *
  * Build (x86): see build.ps1
@@ -65,7 +74,7 @@
 #include <math.h>
 #include "sony_pad.h"
 
-#define HUD_MAX_WIDTH 3276
+#define HUD_MAX_WIDTH 3264
 
 /* DirectInput's mouse state (dinput.h is not needed for anything else) */
 typedef struct { LONG lX, lY, lZ; BYTE rgbButtons[4]; } DIMOUSESTATE;
@@ -90,6 +99,7 @@ static struct {
     double pad_look, pad_deadzone, pad_curve, pad_cursor;
     BOOL pad_invert, pad_analog;
     BOOL game_gamma;          /* apply the game's gamma ramp ourselves (windowed devices ignore it) */
+    BOOL save_time_24h;       /* save names always with a 24-hour time (12-hour breaks overwriting) */
     BOOL log;
 } cfg;
 
@@ -165,6 +175,8 @@ static void load_settings(void)
     if (cfg.dpi < 50) cfg.dpi = 1600.0;
     if (cfg.scale <= 0) cfg.scale = 1.0;
     if (cfg.yratio <= 0) cfg.yratio = 1.0;
+
+    cfg.save_time_24h = GetPrivateProfileIntA("Game", "SaveTime24h", 1, ini_path) != 0;
 
     cfg.pad = GetPrivateProfileIntA("Pad", "Enabled", 1, ini_path) != 0;
     cfg.pad_look = ini_double("Pad", "LookSpeed", 200.0);
@@ -316,23 +328,10 @@ static void choose_mode(void)
         game_w = mon_w;
         game_h = mon_h;
     } else {
-        /* largest mode with the monitor's aspect ratio that the HUD can handle */
-        double aspect = (double)mon_w / mon_h;
-        game_w = game_h = 0;
-        for (i = 0; ZeroMemory(&dm, sizeof(dm)), dm.dmSize = sizeof(dm), EnumDisplaySettingsA(NULL, i, &dm); i++) {
-            if (dm.dmPelsWidth > HUD_MAX_WIDTH || dm.dmBitsPerPel != 32 ||
-                fabs((double)dm.dmPelsWidth / dm.dmPelsHeight - aspect) > 0.02)
-                continue;
-            if (dm.dmPelsWidth * dm.dmPelsHeight > game_w * game_h) {
-                game_w = dm.dmPelsWidth;
-                game_h = dm.dmPelsHeight;
-            }
-        }
-        if (!game_w) {
-            /* no such mode listed: an exact fraction of the monitor (Direct3D scales it) */
-            game_w = mon_w / 2;
-            game_h = mon_h / 2;
-        }
+        /* the widest the HUD can handle, with the monitor's aspect ratio (the device is windowed, so
+         * the size need not be a display mode - Direct3D scales it). Same formula as Display.Auto(). */
+        game_w = HUD_MAX_WIDTH;
+        game_h = (HUD_MAX_WIDTH * mon_h + mon_w / 2) / mon_w;
     }
 
     /*
@@ -353,6 +352,66 @@ static void choose_mode(void)
     }
     logm("monitor %lux%lu@%lu -> game %lux%lu, display %luHz (%s)", mon_w, mon_h, mon_hz, game_w, game_h, game_hz,
          cfg.mode == MODE_FULLSCREEN ? "fullscreen" : cfg.mode == MODE_BORDERLESS ? "borderless" : "windowed");
+}
+
+/*
+ * The 2D quad builder at 0x4E1210 (arg 2: rect x0, y0, x1, y1 in pixels) packs the rect into 16-bit
+ * vertices as pixels * 10. The inventory draws an off-screen panel from the screen width out to
+ * width * 7/6, which goes past 32767 above 2808 px wide, wraps negative and covers the screen (the
+ * health pulse and the damage model vanish). A copy of the rect clamped to +-3276 px keeps every value
+ * in range; the clamped part is off screen at any width the patch allows (HUD_MAX_WIDTH).
+ */
+#define QUAD_FN 0x4E1210
+#define QUAD_LIMIT 3276.0f
+static float quad_rects[8][4];
+static int quad_next;
+static const BYTE quad_prologue[8] = { 0x83, 0xEC, 0x1C, 0x53, 0x8B, 0x5C, 0x24, 0x28 };
+static const DWORD quad_resume = QUAD_FN + 8;
+
+static const float *__cdecl quad_clamp(const float *r)
+{
+    float *c;
+    int i;
+
+    if (!r || (r[0] <= QUAD_LIMIT && r[0] >= -QUAD_LIMIT && r[1] <= QUAD_LIMIT && r[1] >= -QUAD_LIMIT &&
+               r[2] <= QUAD_LIMIT && r[2] >= -QUAD_LIMIT && r[3] <= QUAD_LIMIT && r[3] >= -QUAD_LIMIT))
+        return r;
+    c = quad_rects[quad_next];
+    quad_next = (quad_next + 1) & 7;
+    for (i = 0; i < 4; i++)
+        c[i] = r[i] > QUAD_LIMIT ? QUAD_LIMIT : r[i] < -QUAD_LIMIT ? -QUAD_LIMIT : r[i];
+    return c;
+}
+
+/* entry of 0x4E1210: swap arg 2 for the clamped copy, then the 8 replaced prologue bytes */
+static __declspec(naked) void quad_wrap(void)
+{
+    __asm {
+        push dword ptr [esp + 8]
+        call quad_clamp
+        add esp, 4
+        mov dword ptr [esp + 8], eax
+        sub esp, 1Ch
+        push ebx
+        mov ebx, dword ptr [esp + 28h]
+        jmp dword ptr [quad_resume]
+    }
+}
+
+static void patch_ui_quads(void)
+{
+    BYTE jmp[8];
+    DWORD rel;
+
+    if (IsBadReadPtr((void *)QUAD_FN, 8) || memcmp((void *)QUAD_FN, quad_prologue, 8) != 0) {
+        logm("UI quad clamp: 0x4E1210 does not match, not installed");
+        return;
+    }
+    rel = (DWORD)quad_wrap - (QUAD_FN + 5);
+    jmp[0] = 0xE9;
+    memcpy(jmp + 1, &rel, 4);
+    jmp[5] = jmp[6] = jmp[7] = 0x90;
+    write_code((void *)QUAD_FN, jmp, 8);
 }
 
 /* fullscreen mode: switch the monitor to game_hz at game start (on) and back at exit (off) - never in between, a mode change loses the device */
@@ -407,6 +466,68 @@ static LSTATUS WINAPI Hook_SHGetValueA(HKEY key, LPCSTR sub, LPCSTR value, DWORD
         *size = sizeof(DWORD);
     logm("registry %s -> %lu", value, v);
     return ERROR_SUCCESS;
+}
+
+/* ---- save names: 24-hour time --------------------------------------------------------------- */
+
+typedef int (WINAPI *GetTimeFormatA_t)(LCID, DWORD, const SYSTEMTIME *, LPCSTR, LPSTR, int);
+static GetTimeFormatA_t real_GetTimeFormatA;
+
+/* The exe calls GetTimeFormatA only to build a save's name (user default format, no flags). */
+static int WINAPI Hook_GetTimeFormatA(LCID lcid, DWORD flags, const SYSTEMTIME *t, LPCSTR fmt, LPSTR out, int size)
+{
+    int r;
+
+    if (fmt || (flags & (TIME_NOMINUTESORSECONDS | TIME_NOSECONDS)))
+        return real_GetTimeFormatA(lcid, flags, t, fmt, out, size);
+    r = real_GetTimeFormatA(lcid, 0, t, "H:mm:ss", out, size);
+    logm("save time %s", r && out && size ? out : "(failed)");
+    return r;
+}
+
+/* [Debug] Log=1: trace what the game creates and deletes in its save folder (overwrites delete the old save) */
+typedef BOOL (WINAPI *PathOp_t)(LPCSTR);
+typedef BOOL (WINAPI *CreateDirectoryA_t)(LPCSTR, LPSECURITY_ATTRIBUTES);
+static PathOp_t real_RemoveDirectoryA, real_DeleteFileA;
+static CreateDirectoryA_t real_CreateDirectoryA;
+
+static BOOL is_save_path(LPCSTR path)
+{
+    return path && strstr(path, "Bethesda") != NULL;
+}
+
+/* the game reads GetLastError after these, so logging must not change it */
+static void log_save_op(const char *what, LPCSTR path, BOOL ok, DWORD err)
+{
+    const char *name = strrchr(path, '\\');
+
+    logm("save: %s \"%s\" (name %d chars) -> %s (%lu)", what, path, lstrlenA(name ? name + 1 : path),
+         ok ? "ok" : err == ERROR_ALREADY_EXISTS ? "exists" : "FAILED", ok ? 0 : err);
+    SetLastError(err);
+}
+
+static BOOL WINAPI Hook_RemoveDirectoryA(LPCSTR path)
+{
+    BOOL r = real_RemoveDirectoryA(path);
+    if (is_save_path(path))
+        log_save_op("remove dir", path, r, GetLastError());
+    return r;
+}
+
+static BOOL WINAPI Hook_DeleteFileA(LPCSTR path)
+{
+    BOOL r = real_DeleteFileA(path);
+    if (is_save_path(path))
+        log_save_op("delete", path, r, GetLastError());
+    return r;
+}
+
+static BOOL WINAPI Hook_CreateDirectoryA(LPCSTR path, LPSECURITY_ATTRIBUTES sa)
+{
+    BOOL r = real_CreateDirectoryA(path, sa);
+    if (is_save_path(path))
+        log_save_op("create dir", path, r, GetLastError());
+    return r;
 }
 
 /* ---- frame limiter ------------------------------------------------------------------------- */
@@ -1986,7 +2107,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         load_settings();
         if (cfg.log)
             log_file = fopen(log_path, "w");
-        logm("CoCHD.asi 1.3 - %s", ini_path);
+        logm("CoCHD.asi 1.3.2 - %s", ini_path);
         SetProcessDPIAware();
         timeBeginPeriod(1);
         QueryPerformanceFrequency(&qpc_freq);
@@ -1997,8 +2118,16 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
             wait_timer = CreateWaitableTimerA(NULL, TRUE, NULL);
 
         choose_mode();
+        patch_ui_quads();
         real_SHGetValueA = (SHGetValueA_t)patch_iat("SHLWAPI.dll", "SHGetValueA", Hook_SHGetValueA);
         real_Direct3DCreate9 = (Direct3DCreate9_t)patch_iat("d3d9.dll", "Direct3DCreate9", Hook_Direct3DCreate9);
+        if (cfg.save_time_24h)
+            real_GetTimeFormatA = (GetTimeFormatA_t)patch_iat("KERNEL32.dll", "GetTimeFormatA", Hook_GetTimeFormatA);
+        if (cfg.log) {
+            real_RemoveDirectoryA = (PathOp_t)patch_iat("KERNEL32.dll", "RemoveDirectoryA", Hook_RemoveDirectoryA);
+            real_DeleteFileA = (PathOp_t)patch_iat("KERNEL32.dll", "DeleteFileA", Hook_DeleteFileA);
+            real_CreateDirectoryA = (CreateDirectoryA_t)patch_iat("KERNEL32.dll", "CreateDirectoryA", Hook_CreateDirectoryA);
+        }
         if (cfg.pad) {
             HMODULE x = LoadLibraryA("xinput1_4.dll");
             if (!x) x = LoadLibraryA("xinput1_3.dll");
@@ -2018,8 +2147,9 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
             real_FMOD_System_Init = (FMOD_System_Init_t)patch_iat("fmodex.dll", "FMOD_System_Init", Hook_FMOD_System_Init);
             real_FMOD_CreateSound = (FMOD_CreateSound_t)patch_iat("fmodex.dll", "FMOD_System_CreateSound", Hook_FMOD_CreateSound);
         }
-        logm("hooks: SHGetValueA %p, Direct3DCreate9 %p, DirectInput8Create %p, XInput %p", (void *)real_SHGetValueA,
-             (void *)real_Direct3DCreate9, (void *)real_DirectInput8Create, (void *)xinput_get);
+        logm("hooks: SHGetValueA %p, Direct3DCreate9 %p, DirectInput8Create %p, XInput %p, GetTimeFormatA %p",
+             (void *)real_SHGetValueA, (void *)real_Direct3DCreate9, (void *)real_DirectInput8Create, (void *)xinput_get,
+             (void *)real_GetTimeFormatA);
         patch_mouse();
         if (cfg.pad && cfg.pad_analog)
             patch_walk_direction();

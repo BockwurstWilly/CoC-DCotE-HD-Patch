@@ -5,7 +5,7 @@ namespace CoCHD
 {
     static class Version
     {
-        public const string Text = "1.3";
+        public const string Text = "1.3.3";
     }
 
     /// <summary>UI texts, German or English: the Windows display language, or the choice under Info.</summary>
@@ -76,6 +76,10 @@ namespace CoCHD
             // graphics
             { "gfx_res", new[] { "Auflösung", "Resolution" } },
             { "gfx_res_auto", new[] { "Automatisch ({0} × {1})", "Automatic ({0} × {1})" } },
+            { "gfx_res_custom", new[] { "Eigene Auflösung …", "Custom resolution …" } },
+            { "gfx_res_custom_row", new[] { "Eigene Auflösung", "Custom resolution" } },
+            { "gfx_res_custom_ok", new[] { "= {0} × {1} (Breite allein = 16:9)", "= {0} × {1} (width alone = 16:9)" } },
+            { "gfx_res_custom_bad", new[] { "z. B. 2816 oder 2816x1584", "e.g. 2816 or 2816x1584" } },
             { "gfx_res_hint", new[] { "Erkannte Monitorauflösung {0} × {1} – Optimalwert ermittelt", "Detected monitor resolution {0} × {1} – optimal value set" } },
             { "gfx_mode", new[] { "Anzeigemodus", "Display mode" } },
             { "gfx_mode_fs", new[] { "Vollbild (60 Hz)", "Fullscreen (60 Hz)" } },
@@ -158,6 +162,8 @@ namespace CoCHD
             // game
             { "ga_lang", new[] { "Spielsprache", "Game language" } },
             { "ga_intro", new[] { "Intros überspringen", "Skip intros" } },
+            { "ga_savetime", new[] { "Spielstände mit 24-Stunden-Zeit", "24-hour time in save names" } },
+            { "ga_savetime_note", new[] { "Mit 12-Stunden-Format (AM/PM) überschreibt das Spiel volle Speicherplätze nicht. Gilt nur für das Spiel, nicht für Windows.", "With a 12-hour (AM/PM) Windows time format the game does not overwrite full save slots. Applies to the game only, not to Windows." } },
             { "ga_saves", new[] { "Spielstände öffnen", "Open savegames" } },
 
             // info

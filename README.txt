@@ -1,4 +1,4 @@
-Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.3
+Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.3.3
 ================================================================
 
 DEUTSCH
@@ -19,9 +19,9 @@ Installation
 
 Grafik
   * Auflösung automatisch passend zum Monitor - bei jedem Start, auch über GOG Galaxy.
-    Ausnahme: Breiter als 3276 Pixel zerbricht das Inventar des Spiels (Ganzzahl-Überlauf im
-    HUD). Auf 4K-/5K-Monitoren rechnet das Spiel daher in der größten Auflösung gleichen
-    Formats (4K: 3200 x 1800) und wird auf den Monitor skaliert.
+    Ausnahme: Breiter als 3264 Pixel kann die Spieloberfläche nicht. Auf breiteren Monitoren
+    rechnet das Spiel daher mit 3264 Pixeln Breite im Format des Monitors (4K: 3264 x 1836)
+    und wird auf den Monitor skaliert.
   * Widescreen Fix von ThirteenAG: korrektes Bildformat, HUD, Texte, Videos.
   * Anzeigemodus: Vollbild, randloses Fenster oder Fenster - alle Alt+Tab-sicher. Das Original
     stürzt bei Alt+Tab im Vollbild ab (es setzt das Grafikgerät zurück, ohne seine Ressourcen
@@ -101,8 +101,8 @@ GOG Galaxy's "Settings" entry opens it too. The launcher works with a controller
 select and change, A switches, LB/RB change the page, Y applies, Start plays). Uninstall via
 Windows "Apps & Features" (restores every original file, keeps savegames and settings).
 
-Graphics: automatic resolution from the monitor on every start (capped at 3276 px width, the
-inventory breaks beyond - 4K renders at 3200x1800 and is scaled), ThirteenAG's widescreen fix,
+Graphics: automatic resolution from the monitor on every start (capped at 3264 px width, the
+game's UI cannot go beyond - 4K renders at 3264x1836 and is scaled), ThirteenAG's widescreen fix,
 fullscreen (borderless window, monitor switched to 60 Hz while playing - Alt+Tab safe, the
 original crashes) / borderless / windowed, 60 fps lock (the game is unstable above), MSAA, 16x
 anisotropic filtering, Large Address Aware, film grain can be switched off, the in-game brightness
@@ -121,6 +121,18 @@ the pointer (the d-pad selects entries like the arrow keys), A confirms, Start g
 
 Versionen / versions
 --------------------
+  1.3.3  Inventar über 2808 Pixel Breite repariert (Pulsband und Schadensmodell fehlten),
+         Auflösung jetzt bis 3264 Pixel breit (4K: 3264 x 1836) /
+         inventory fixed above 2808 px width (the health pulse and damage model were missing),
+         resolution now up to 3264 px wide (4K: 3264 x 1836)
+  1.3.2  Spielstände mit 24-Stunden-Zeit benannt, damit volle Speicherplätze auch mit
+         12-Stunden-Format (AM/PM) überschrieben werden (abschaltbar im Launcher) /
+         save names use a 24-hour time, so full save slots are overwritten with a 12-hour (AM/PM)
+         Windows time format too (switchable in the launcher)
+  1.3.1  Auflösung höchstens 2808 Pixel breit (getestet; 3276 zerbrach das Inventar), breitere
+         Monitore in 2808 Pixel Breite (4K: 2808 x 1580), eigene Auflösung im Launcher /
+         resolution capped at 2808 px width (tested; 3276 broke the inventory), wider monitors at
+         2808 px (4K: 2808 x 1580), custom resolution in the launcher
   1.3  Neuer Launcher-Look (Gel und Glas), Launcher mit dem Controller bedienbar, An/Aus-Schalter /
        new launcher look (gel and glass), launcher usable with a controller, on/off switches
   1.2.2  Launcher und Setup ohne Fremdlogo / launcher and setup without a third-party logo

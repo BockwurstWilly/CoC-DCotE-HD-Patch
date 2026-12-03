@@ -1,4 +1,4 @@
-﻿Call of Cthulhu: Dark Corners of the Earth HD Patch 1.3 - Drittanbieter-Komponenten / third-party components
+﻿Call of Cthulhu: Dark Corners of the Earth HD Patch 1.3.3 - Drittanbieter-Komponenten / third-party components
 ===========================================================================================================
 
 Ultimate ASI Loader 7.7.0  (Engine\dinput8.dll)
