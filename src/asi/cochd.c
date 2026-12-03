@@ -6,9 +6,9 @@
  * 1. Resolution: the game reads ScreenWidth/ScreenHeight/RefreshRate with SHGetValueA from
  *    HKCU\...\Call Of Cthulhu DCoTE\Settings. With [Display] Resolution=auto these reads return
  *    the monitor's own resolution, so the game always matches the screen, however it is started
- *    (launcher, GOG Galaxy, the exe). Width is capped at 3276: the HUD stores x*10 in a short and
- *    the inventory breaks beyond that; wider monitors get the largest mode of the same aspect
- *    ratio below the cap, scaled up by Direct3D.
+ *    (launcher, GOG Galaxy, the exe). Width is capped at 2808 (found by testing): wider than that
+ *    the inventory breaks; wider monitors render at 2808 px with the monitor's aspect ratio
+ *    (4K: 2808 x 1580), scaled up by Direct3D. An explicit WxH in the ini is used as is.
  *
  * 2. Display mode: [Display] Mode = fullscreen | borderless | windowed. The device is always
  *    windowed: the game resets the device on every focus change without releasing its
@@ -65,7 +65,7 @@
 #include <math.h>
 #include "sony_pad.h"
 
-#define HUD_MAX_WIDTH 3276
+#define HUD_MAX_WIDTH 2808
 
 /* DirectInput's mouse state (dinput.h is not needed for anything else) */
 typedef struct { LONG lX, lY, lZ; BYTE rgbButtons[4]; } DIMOUSESTATE;
@@ -316,23 +316,10 @@ static void choose_mode(void)
         game_w = mon_w;
         game_h = mon_h;
     } else {
-        /* largest mode with the monitor's aspect ratio that the HUD can handle */
-        double aspect = (double)mon_w / mon_h;
-        game_w = game_h = 0;
-        for (i = 0; ZeroMemory(&dm, sizeof(dm)), dm.dmSize = sizeof(dm), EnumDisplaySettingsA(NULL, i, &dm); i++) {
-            if (dm.dmPelsWidth > HUD_MAX_WIDTH || dm.dmBitsPerPel != 32 ||
-                fabs((double)dm.dmPelsWidth / dm.dmPelsHeight - aspect) > 0.02)
-                continue;
-            if (dm.dmPelsWidth * dm.dmPelsHeight > game_w * game_h) {
-                game_w = dm.dmPelsWidth;
-                game_h = dm.dmPelsHeight;
-            }
-        }
-        if (!game_w) {
-            /* no such mode listed: an exact fraction of the monitor (Direct3D scales it) */
-            game_w = mon_w / 2;
-            game_h = mon_h / 2;
-        }
+        /* the widest the HUD can handle, with the monitor's aspect ratio (the device is windowed, so
+         * the size need not be a display mode - Direct3D scales it). Same formula as Display.Auto(). */
+        game_w = HUD_MAX_WIDTH;
+        game_h = (HUD_MAX_WIDTH * mon_h + mon_w / 2) / mon_w;
     }
 
     /*

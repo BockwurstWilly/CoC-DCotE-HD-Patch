@@ -19,9 +19,9 @@ Installation
 
 Grafik
   * Auflösung automatisch passend zum Monitor - bei jedem Start, auch über GOG Galaxy.
-    Ausnahme: Breiter als 3276 Pixel zerbricht das Inventar des Spiels (Ganzzahl-Überlauf im
-    HUD). Auf 4K-/5K-Monitoren rechnet das Spiel daher in der größten Auflösung gleichen
-    Formats (4K: 3200 x 1800) und wird auf den Monitor skaliert.
+    Ausnahme: Breiter als 2808 Pixel zerbricht das Inventar des Spiels. Auf breiteren Monitoren
+    rechnet das Spiel daher mit 2808 Pixeln Breite im Format des Monitors (4K: 2808 x 1580)
+    und wird auf den Monitor skaliert.
   * Widescreen Fix von ThirteenAG: korrektes Bildformat, HUD, Texte, Videos.
   * Anzeigemodus: Vollbild, randloses Fenster oder Fenster - alle Alt+Tab-sicher. Das Original
     stürzt bei Alt+Tab im Vollbild ab (es setzt das Grafikgerät zurück, ohne seine Ressourcen
@@ -101,8 +101,8 @@ GOG Galaxy's "Settings" entry opens it too. The launcher works with a controller
 select and change, A switches, LB/RB change the page, Y applies, Start plays). Uninstall via
 Windows "Apps & Features" (restores every original file, keeps savegames and settings).
 
-Graphics: automatic resolution from the monitor on every start (capped at 3276 px width, the
-inventory breaks beyond - 4K renders at 3200x1800 and is scaled), ThirteenAG's widescreen fix,
+Graphics: automatic resolution from the monitor on every start (capped at 2808 px width, the
+inventory breaks beyond - 4K renders at 2808x1580 and is scaled), ThirteenAG's widescreen fix,
 fullscreen (borderless window, monitor switched to 60 Hz while playing - Alt+Tab safe, the
 original crashes) / borderless / windowed, 60 fps lock (the game is unstable above), MSAA, 16x
 anisotropic filtering, Large Address Aware, film grain can be switched off, the in-game brightness

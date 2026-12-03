@@ -127,13 +127,32 @@ namespace CoCHD
             }
         }
 
+        /// <summary>"WxH" as set: an explicit resolution is not capped (the cap only applies to "auto").</summary>
         public static DisplayMode ParseMode(string s)
         {
-            var p = (s ?? "").ToLowerInvariant().Split('x');
+            DisplayMode m;
+            return TryParseCustom(s, out m) ? m : Display.Auto();
+        }
+
+        /// <summary>"2816x1584", "2816 x 1584", "2816×1584" or a width alone ("2816", height for 16:9).</summary>
+        public static bool TryParseCustom(string s, out DisplayMode m)
+        {
+            m = new DisplayMode();
+            var p = (s ?? "").Trim().ToLowerInvariant().Replace('×', 'x').Replace('*', 'x').Split('x');
             int w, h;
-            if (p.Length == 2 && int.TryParse(p[0].Trim(), out w) && int.TryParse(p[1].Trim(), out h) && w > 0 && h > 0)
-                return new DisplayMode { Width = Math.Min(w, Display.HudMaxWidth), Height = h };
-            return Display.Auto();
+            if (p.Length < 1 || p.Length > 2 || !int.TryParse(p[0].Trim(), out w))
+                return false;
+            if (p.Length == 2)
+            {
+                if (!int.TryParse(p[1].Trim(), out h))
+                    return false;
+            }
+            else
+                h = (int)Math.Round(w * 9 / 16.0);
+            if (w < 640 || h < 480 || w > 16384 || h > 16384)
+                return false;
+            m = new DisplayMode { Width = w, Height = h };
+            return true;
         }
 
         // ---- intro videos: moved aside into the backup folder, never deleted ----------------------

@@ -11,7 +11,7 @@ One setup, and the game runs at your monitor's resolution, survives Alt+Tab and 
 
 | Area | Solution |
 |---|---|
-| Resolution | taken from the monitor on every start (also from GOG Galaxy). Wider than 3276 px the inventory breaks (integer overflow in the HUD), so 4K renders at 3200 × 1800 and is scaled |
+| Resolution | taken from the monitor on every start (also from GOG Galaxy). Wider than 2808 px the inventory breaks, so wider monitors render at 2808 px with their aspect ratio (4K: 2808 × 1580) and are scaled |
 | Widescreen | ThirteenAG's Widescreen Fix: aspect ratio, HUD, text, videos |
 | Fullscreen | borderless window over the whole monitor, monitor at 60 Hz while playing. The original crashes on Alt+Tab (it resets the device without releasing its resources) |
 | Frame rate | locked to 60 fps – above that scripts hang and the known stairs / bookcase bugs appear |
@@ -139,7 +139,7 @@ Call of Cthulhu: Dark Corners of the Earth © 2005 Bethesda Softworks LLC. Unoff
 
 ## Deutsch
 
-Inoffizieller HD-Patch mit eigenem Launcher für die GOG-Version von *Call of Cthulhu: Dark Corners of the Earth* unter Windows 10/11: Auflösung automatisch aus dem Monitor (höchstens 3276 Pixel breit, darüber zerbricht das Inventar), Widescreen Fix von ThirteenAG, Alt+Tab-sicheres Vollbild (randlos + 60 Hz), 60 fps, MSAA und 16x AF, Large Address Aware, Filmkorn abschaltbar, Helligkeit im Spielmenü und Blitz-Effekte wirken wieder, bildraten-unabhängige Maus mit Counter-Strike-Empfindlichkeit, Tastenbelegung im Launcher, Xbox- und PlayStation-Controller (DualShock 4 / DualSense direkt per USB oder Bluetooth) mit stufenlosem Laufen, Belegung wie in der Xbox-Fassung, Logo-Videos überspringen. Der Ton bleibt, wie das Spiel ihn macht (FMOD Ex). Launcher auf Deutsch oder Englisch. Ein Setup; die Deinstallation stellt den Spielordner byte-genau wieder her. Ausführlich: [README.txt](README.txt).
+Inoffizieller HD-Patch mit eigenem Launcher für die GOG-Version von *Call of Cthulhu: Dark Corners of the Earth* unter Windows 10/11: Auflösung automatisch aus dem Monitor (höchstens 2808 Pixel breit, darüber zerbricht das Inventar), Widescreen Fix von ThirteenAG, Alt+Tab-sicheres Vollbild (randlos + 60 Hz), 60 fps, MSAA und 16x AF, Large Address Aware, Filmkorn abschaltbar, Helligkeit im Spielmenü und Blitz-Effekte wirken wieder, bildraten-unabhängige Maus mit Counter-Strike-Empfindlichkeit, Tastenbelegung im Launcher, Xbox- und PlayStation-Controller (DualShock 4 / DualSense direkt per USB oder Bluetooth) mit stufenlosem Laufen, Belegung wie in der Xbox-Fassung, Logo-Videos überspringen. Der Ton bleibt, wie das Spiel ihn macht (FMOD Ex). Launcher auf Deutsch oder Englisch. Ein Setup; die Deinstallation stellt den Spielordner byte-genau wieder her. Ausführlich: [README.txt](README.txt).
 
 Lizenz: PolyForm Noncommercial 1.0.0 – frei nutzen, weitergeben und verändern, aber nicht kommerziell; der Hinweis auf BockwurstWilly muss bleiben. Kommerzielle Nutzung nur nach Absprache.
 
