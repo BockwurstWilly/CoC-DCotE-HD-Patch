@@ -9,6 +9,9 @@ $setup = Join-Path $root 'out\CoCHD_Setup.exe'
 $log = Join-Path $env:TEMP 'CoCHD_Setup.log'
 $regKey = 'HKCU\Software\Bethesda Softworks\Call Of Cthulhu DCoTE'
 $regBackup = Join-Path $env:TEMP 'cochd_e2e_registry.reg'
+# the Apps & Features entry of a patch installed in the real game: the test install takes it over
+$uninstKey = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CoCDCotEHDPatch'
+$uninstBackup = Join-Path $env:TEMP 'cochd_e2e_uninstall.reg'
 $script:fails = 0
 function Check($ok, $what) { if ($ok) { "PASS  $what" } else { $script:fails++; "FAIL  $what" } }
 function Snap($dir) {
@@ -25,6 +28,8 @@ function Setup([string[]]$a) {
 }
 
 reg export $regKey $regBackup /y | Out-Null
+$hadUninst = Test-Path "Registry::$uninstKey"
+if ($hadUninst) { reg export $uninstKey $uninstBackup /y | Out-Null }
 try {
     $before = Snap $GameCopy
     $exeBefore = (Get-FileHash "$GameCopy\Engine\CoCMainWin32.exe" -Algorithm SHA1).Hash
@@ -47,6 +52,11 @@ try {
     Check (Test-Path "$GameCopy\Development\pcvideo\credits.wmv") 'story videos stay'
     Check (Test-Path "$GameCopy\_HDPatch\CoCHD_Setup.exe") 'uninstaller copy'
     Check (Test-Path "$GameCopy\_HDPatch\README.txt") 'readme'
+    $tool = "$GameCopy\_HDPatch\DCoTE-mods\dcotemod.exe"
+    foreach ($f in 'dcotemod.exe', 'functiontable.csv', 'fixtable.csv', 'LICENSE.txt', 'LICENSE-sucklead-DCoTETools.txt') {
+        Check (Test-Path "$GameCopy\_HDPatch\DCoTE-mods\$f") "bundled DCoTE-mods\$f"
+    }
+    Check ((& $tool version) -like 'dcotemod *') 'bundled dcotemod.exe runs'
     Check (Test-Path "$GameCopy\Call of Cthulhu - HD Launcher.lnk") 'shortcut in game folder'
     $k = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CoCDCotEHDPatch' -ErrorAction SilentlyContinue
     Check ($k -and $k.InstallLocation -eq $GameCopy) 'Apps & Features entry'
@@ -57,7 +67,20 @@ try {
     $snap = Join-Path $env:TEMP 'cochd_e2e_snap'
     if (Test-Path $snap) { Remove-Item $snap -Recurse -Force }
     Start-Process "$GameCopy\Engine\CoCDCoTELauncher.exe" -ArgumentList "/snapshot=$snap" -Wait
-    Check ((Get-ChildItem $snap -Filter 'launcher_*.png').Count -eq 6) 'launcher renders all pages from the installed copy'
+    Check ((Get-ChildItem $snap -Filter 'launcher_*.png').Count -eq 7) 'launcher renders all pages from the installed copy'
+
+    "== a script pack, applied with the bundled dcotemod.exe (what Play does)"
+    if (Test-Path "$GameCopy\Scripts") {
+        & $tool mods enable all-weapons --game $GameCopy | Out-Null
+        $out = & $tool mods apply --game $GameCopy 2>&1
+        Check ($LASTEXITCODE -eq 0) "mods apply exit code 0 ($LASTEXITCODE)"
+        $out | Select-String '^ERROR' | ForEach-Object { "      $_" }
+        Check (@(Get-ChildItem "$GameCopy\mods" -Recurse -File -Filter *.bat -ErrorAction SilentlyContinue).Count -gt 0) 'script bundles written into mods\'
+        # the uninstall keeps the player's on/off list by design; this test started without one
+        Remove-Item "$GameCopy\ModPacks\modpacks.json" -ErrorAction SilentlyContinue
+    } else {
+        'SKIP  script pack (the game copy has no Scripts folder)'
+    }
 
     "== update keeps settings"
     (Get-Content "$GameCopy\Engine\scripts\CoCHD.ini") -replace '^Sens=.*', 'Sens=4.2' | Set-Content "$GameCopy\Engine\scripts\CoCHD.ini"
@@ -86,6 +109,7 @@ try {
 finally {
     # reg.exe reports success on stderr: run it through cmd so PowerShell does not treat that as an error
     cmd /c "reg delete `"$regKey`" /f >nul 2>nul & reg import `"$regBackup`" >nul 2>nul"
+    if ($hadUninst) { cmd /c "reg import `"$uninstBackup`" >nul 2>nul" }
     "(game registry settings restored)"
 }
 "== $(if ($script:fails) { "$($script:fails) FAILED" } else { 'ALL PASSED' })"

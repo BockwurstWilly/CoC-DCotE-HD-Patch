@@ -1,6 +1,11 @@
 # Builds the Call of Cthulhu: Dark Corners of the Earth HD Patch: CoCHD.asi (MSVC x86),
 # CoCDCoTELauncher.exe (the new launcher) and CoCHD_Setup.exe (C#, .NET Framework 4).
 # Output: out\CoCHD_Setup.exe (single file, everything embedded) and out\release\ (package for upload)
+#
+# -DCoTEMod: the dist folder of a DCoTE-mods build (https://github.com/coreydwillis/DCoTE-mods, .\build.ps1 there).
+# Its dcotemod.exe is installed into _HDPatch\DCoTE-mods, so the launcher can apply mod packs that edit level
+# scripts. Defaults to ..\DCoTE-mods\dist next to this repository.
+param([string]$DCoTEMod)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $src = Join-Path $root 'src'
@@ -17,6 +22,18 @@ function Invoke-Checked([string]$what, [scriptblock]$cmd) {
     & $cmd
     if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)" }
 }
+
+# --- dcotemod.exe (checked first, so a release never ships without it) ----------------------------
+if (-not $DCoTEMod) { $DCoTEMod = Join-Path (Split-Path $root -Parent) 'DCoTE-mods\dist' }
+$dcotemodFiles = 'dcotemod.exe', 'functiontable.csv', 'fixtable.csv', 'LICENSE.txt', 'LICENSE-sucklead-DCoTETools.txt', 'CREDITS.md'
+foreach ($f in $dcotemodFiles) {
+    if (-not (Test-Path (Join-Path $DCoTEMod $f))) {
+        throw "DCoTE-mods build not found: $(Join-Path $DCoTEMod $f) is missing. Run build.ps1 in DCoTE-mods, or pass -DCoTEMod <its dist folder>."
+    }
+}
+$dcotemodVersion = & (Join-Path $DCoTEMod 'dcotemod.exe') version
+if ($LASTEXITCODE -ne 0) { throw "dcotemod.exe in $DCoTEMod does not run (exit $LASTEXITCODE)" }
+Write-Host "== bundling $dcotemodVersion"
 
 # --- CoCHD.asi ----------------------------------------------------------------------------------
 Write-Host '== CoCHD.asi'
@@ -88,6 +105,8 @@ foreach ($f in Get-ChildItem "$payload\ModPacks" -File -Recurse) {
     $rel = $f.FullName.Substring($payload.Length + 1).Replace('\', '/')
     $resources += "/resource:$($f.FullName),payload/$rel"
 }
+# dcotemod.exe (DCoTE-mods, MIT) with the tables it reads and its license notices: installed into _HDPatch\DCoTE-mods
+foreach ($f in $dcotemodFiles) { $resources += "/resource:$(Join-Path $DCoTEMod $f),payload/DCoTE-mods/$f" }
 $resources += "/resource:$obj\CoCHD.asi,payload/Engine/scripts/CoCHD.asi"
 $resources += "/resource:$launcher,payload/Engine/CoCDCoTELauncher.exe"
 $resources += "/resource:$root\README.txt,payload/doc/README.txt"
