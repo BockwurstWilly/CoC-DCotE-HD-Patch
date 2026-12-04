@@ -2164,6 +2164,38 @@ static DWORD WINAPI Hook_GetFileAttributesA(LPCSTR name)
     return real_GetFileAttributesA(mod_path(name, mod, sizeof(mod)) ? mod : name);
 }
 
+/* Menu pictures (MainMenu\*.tga, *.dds) are loaded with D3DXCreateTextureFromFile(Ex)A, which opens the file
+ * inside d3dx9_28.dll: the CreateFileA hook above (the exe's own imports) never sees it, so map the path here. */
+typedef long (WINAPI *D3DXFromFileA_t)(void *, LPCSTR, void **);
+typedef long (WINAPI *D3DXFromFileExA_t)(void *, LPCSTR, UINT, UINT, UINT, DWORD, DWORD, DWORD, DWORD, DWORD,
+                                          DWORD, void *, void *, void **);
+static D3DXFromFileA_t real_D3DXFromFileA;
+static D3DXFromFileExA_t real_D3DXFromFileExA;
+
+static LPCSTR mod_or(LPCSTR name, char *buf, size_t n)
+{
+    if (!mod_path(name, buf, n))
+        return name;
+    if (InterlockedIncrement(&mods_redirects) <= 200)
+        logm("mods: %s", buf);
+    return buf;
+}
+
+static long WINAPI Hook_D3DXFromFileA(void *dev, LPCSTR file, void **tex)
+{
+    char mod[MAX_PATH];
+    return real_D3DXFromFileA(dev, mod_or(file, mod, sizeof(mod)), tex);
+}
+
+static long WINAPI Hook_D3DXFromFileExA(void *dev, LPCSTR file, UINT w, UINT h, UINT mips, DWORD usage, DWORD fmt,
+                                        DWORD pool, DWORD filter, DWORD mipfilter, DWORD key, void *info, void *pal,
+                                        void **tex)
+{
+    char mod[MAX_PATH];
+    return real_D3DXFromFileExA(dev, mod_or(file, mod, sizeof(mod)), w, h, mips, usage, fmt, pool, filter, mipfilter,
+                                key, info, pal, tex);
+}
+
 static const struct {
     const char *name, *root;
     DWORD start, range, lead; /* relative to the image base; lead: bytes of the text before start */
@@ -2300,6 +2332,10 @@ static void init_mods(void)
     real_CreateFileA = (CreateFileA_t)patch_iat("KERNEL32.dll", "CreateFileA", Hook_CreateFileA);
     if (!real_CreateFileA)
         logm("mods: CreateFileA not hooked, mod files are not used");
+    real_D3DXFromFileA = (D3DXFromFileA_t)patch_iat("d3dx9_28.dll", "D3DXCreateTextureFromFileA", Hook_D3DXFromFileA);
+    real_D3DXFromFileExA = (D3DXFromFileExA_t)patch_iat("d3dx9_28.dll", "D3DXCreateTextureFromFileExA", Hook_D3DXFromFileExA);
+    if (!real_D3DXFromFileA || !real_D3DXFromFileExA)
+        logm("mods: a D3DX texture loader was not hooked, menu pictures in mods are not used");
 }
 
 /* ---- entry --------------------------------------------------------------------------------- */
