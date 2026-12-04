@@ -368,8 +368,8 @@ namespace DCoTEMods.Packs
             Enabled.RemoveAll(e => Get(e) == null);
         }
 
-        /// <summary>Moves packs (and the on/off state) from the old ModPacks folder into mods\ModPacks. A pack whose
-        /// id is in both is left where it is. The old folder is removed once it is empty.</summary>
+        /// <summary>Moves packs (and the on/off state) from the old ModPacks folder into mods\ModPacks. When a pack
+        /// id is in both, the newer copy is kept. The old folder is removed once it is empty.</summary>
         private void MoveOldPacks()
         {
             string old = Path.Combine(Game, OldPacksFolder);
@@ -381,16 +381,32 @@ namespace DCoTEMods.Packs
                 foreach (string entry in Directory.GetFileSystemEntries(old))
                 {
                     string dest = Path.Combine(Root, Path.GetFileName(entry));
-                    if (Directory.Exists(entry) && !Directory.Exists(dest))
-                        Directory.Move(entry, dest);
-                    else if (File.Exists(entry) && !File.Exists(dest))
-                        File.Move(entry, dest);
+                    bool isDir = Directory.Exists(entry);
+                    // in both places (an older tool wrote to the old folder after the move): the newer copy wins
+                    if (isDir ? Directory.Exists(dest) : File.Exists(dest))
+                    {
+                        if (Stamp(entry) <= Stamp(dest))
+                        {
+                            if (isDir) Directory.Delete(entry, true); else File.Delete(entry);
+                            continue;
+                        }
+                        if (isDir) Directory.Delete(dest, true); else File.Delete(dest);
+                    }
+                    if (isDir) Directory.Move(entry, dest); else File.Move(entry, dest);
                 }
                 if (!Directory.EnumerateFileSystemEntries(old).Any())
                     Directory.Delete(old);
             }
             catch (IOException) { /* in use or not allowed: read them next time */ }
             catch (UnauthorizedAccessException) { }
+        }
+
+        /// <summary>When a pack (its modpack.json) or a file was last changed.</summary>
+        private static DateTime Stamp(string path)
+        {
+            if (File.Exists(path)) return File.GetLastWriteTimeUtc(path);
+            string json = Path.Combine(path, ModPack.FileName);
+            return File.Exists(json) ? File.GetLastWriteTimeUtc(json) : Directory.GetLastWriteTimeUtc(path);
         }
 
         public void Save()
