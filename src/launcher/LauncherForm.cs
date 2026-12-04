@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 namespace CoCHD
 {
-    class LauncherForm : Form
+    partial class LauncherForm : Form
     {
         readonly string dir;
         readonly PatchSettings s;
@@ -155,7 +155,7 @@ namespace CoCHD
 
             var nav = new GlassPanel { Bounds = new Rectangle(NavX, GlassY, NavW, mainH - 2 * GlassY) };
             main.Controls.Add(nav);
-            string[] names = { T.Get("nav_gfx"), T.Get("nav_audio"), T.Get("nav_mouse"), T.Get("nav_pad"), T.Get("nav_game"), T.Get("nav_info") };
+            string[] names = { T.Get("nav_gfx"), T.Get("nav_audio"), T.Get("nav_mouse"), T.Get("nav_pad"), T.Get("nav_game"), T.Get("nav_mods"), T.Get("nav_info") };
             for (int i = 0; i < names.Length; i++)
             {
                 int index = i;
@@ -179,6 +179,7 @@ namespace CoCHD
             pages.Add(BuildMousePage());
             pages.Add(BuildPadPage());
             pages.Add(BuildGamePage());
+            pages.Add(BuildModsPage());
             pages.Add(BuildInfoPage());
             foreach (var p in pages)
             {
@@ -1064,7 +1065,7 @@ namespace CoCHD
 
         void Play()
         {
-            if (!SaveAll())
+            if (!SaveAll() || !ApplyMods())
                 return;
             try
             {

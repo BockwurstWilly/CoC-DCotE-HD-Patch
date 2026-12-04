@@ -83,6 +83,11 @@ foreach ($f in Get-ChildItem "$payload\Engine" -File -Recurse) {
     $rel = $f.FullName.Substring($payload.Length + 1).Replace('\', '/')
     $resources += "/resource:$($f.FullName),payload/$rel"
 }
+# built-in mod packs (DCoTE-mods): installed into <game>\ModPacks, listed on the launcher's Mods tab
+foreach ($f in Get-ChildItem "$payload\ModPacks" -File -Recurse) {
+    $rel = $f.FullName.Substring($payload.Length + 1).Replace('\', '/')
+    $resources += "/resource:$($f.FullName),payload/$rel"
+}
 $resources += "/resource:$obj\CoCHD.asi,payload/Engine/scripts/CoCHD.asi"
 $resources += "/resource:$launcher,payload/Engine/CoCDCoTELauncher.exe"
 $resources += "/resource:$root\README.txt,payload/doc/README.txt"
