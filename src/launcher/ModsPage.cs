@@ -105,17 +105,32 @@ namespace CoCHD
             foreach (var pack in mods.Packs)
             {
                 var parts = new List<string>();
-                if (pack.Scripts.Count > 0) parts.Add(T.Get("mods_scripts", pack.Scripts.Count));
-                if (pack.Settings.Count > 0) parts.Add(T.Get("mods_settings", pack.Settings.Count));
-                int files = pack.OverrideFiles().Count;
-                if (files > 0) parts.Add(T.Get("mods_files", files));
+                Count(parts, "mods_script", pack.Scripts.Count);
+                Count(parts, "mods_setting", pack.Settings.Count);
+                Count(parts, "mods_file", pack.OverrideFiles().Count);
                 int r = modGrid.Rows.Add(mods.IsEnabled(pack.Id), pack.Name + "  " + pack.Version, string.Join(", ", parts.ToArray()));
                 modGrid.Rows[r].Tag = pack.Id;
                 if (string.Equals(pack.Id, keep, StringComparison.OrdinalIgnoreCase))
                     modGrid.CurrentCell = modGrid.Rows[r].Cells[1];
             }
+            // packs whose modpack.json can't be read: listed greyed out, so a typo doesn't make a pack vanish
+            foreach (var b in mods.Broken)
+            {
+                int r = modGrid.Rows.Add(false, Path.GetFileName(b.Key.TrimEnd('\\')), T.Get("mods_broken"));
+                var row = modGrid.Rows[r];
+                row.Tag = "!" + b.Key;
+                row.Cells[0].ReadOnly = true;
+                row.DefaultCellStyle.ForeColor = Theme.TextDim;
+                row.Cells[2].Style.ForeColor = Theme.Warn;
+            }
             modFilling = false;
             ShowModInfo();
+        }
+
+        static void Count(List<string> parts, string key, int n)
+        {
+            if (n == 1) parts.Add(T.Get(key));
+            else if (n > 1) parts.Add(T.Get(key + "s", n));
         }
 
         string SelectedModId()
@@ -127,13 +142,22 @@ namespace CoCHD
         {
             if (mods == null || modFilling)
                 return;
-            if (mods.Packs.Count == 0)
+            if (mods.Packs.Count == 0 && mods.Broken.Count == 0)
             {
                 modInfo.ForeColor = Theme.TextDim;
-                modInfo.Text = mods.Broken.Count > 0 ? string.Join("\n", mods.Broken.Select(b => Path.GetFileName(b.Key) + ": " + b.Value).ToArray()) : T.Get("mods_none");
+                modInfo.Text = T.Get("mods_none");
                 return;
             }
-            var pack = mods.Get(SelectedModId());
+            string id = SelectedModId();
+            if (id != null && id.StartsWith("!"))
+            {
+                string folder = id.Substring(1), error;
+                mods.Broken.TryGetValue(folder, out error);
+                modInfo.ForeColor = Theme.Warn;
+                modInfo.Text = T.Get("mods_brokeninfo", Path.GetFileName(folder.TrimEnd('\\')), error);
+                return;
+            }
+            var pack = mods.Get(id);
             if (pack == null)
             {
                 modInfo.Text = "";
@@ -171,7 +195,7 @@ namespace CoCHD
         void MoveMod(int by)
         {
             var id = SelectedModId();
-            if (mods == null || id == null)
+            if (mods == null || id == null || id.StartsWith("!"))
                 return;
             mods.Move(id, by);
             try { mods.Save(); }
@@ -242,14 +266,30 @@ namespace CoCHD
             };
             using (var proc = new Process { StartInfo = psi })
             {
-                DataReceivedEventHandler collect = (o, e) => { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
+                string last = null;
+                DataReceivedEventHandler collect = (o, e) =>
+                {
+                    if (e.Data == null) return;
+                    lock (output) { output.AppendLine(e.Data); if (e.Data.Trim().Length > 0) last = e.Data.Trim(); }
+                };
                 proc.OutputDataReceived += collect;
                 proc.ErrorDataReceived += collect;
                 proc.Start();
                 proc.BeginOutputReadLine();
                 proc.BeginErrorReadLine();
+                string shown = null;
                 while (!proc.WaitForExit(50))
+                {
+                    // the first apply rebuilds the level scripts (about half a minute): show what it is doing
+                    string now;
+                    lock (output) now = last;
+                    if (now != null && now != shown)
+                    {
+                        shown = now;
+                        SetStatus(T.Get("st_mods") + "  " + (now.Length > 60 ? now.Substring(0, 60) + "..." : now), Theme.TextDim);
+                    }
                     Application.DoEvents();
+                }
                 proc.WaitForExit();
                 string text;
                 lock (output) text = output.ToString();

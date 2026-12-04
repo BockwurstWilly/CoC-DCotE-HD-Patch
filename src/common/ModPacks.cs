@@ -576,7 +576,7 @@ namespace DCoTEMods.Packs
 
         static void Fail(ApplyResult r, ModPack p, string why)
         {
-            r.Errors.Add(p.Name + ": " + why + " - this pack was left out");
+            r.Errors.Add(p.Name + ": " + why + ". The pack was left out.");
         }
 
         void Write(string path, byte[] data, ApplyResult r, List<string> written, string rel)
