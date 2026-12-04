@@ -77,7 +77,7 @@ try {
         $out | Select-String '^ERROR' | ForEach-Object { "      $_" }
         Check (@(Get-ChildItem "$GameCopy\mods" -Recurse -File -Filter *.bat -ErrorAction SilentlyContinue).Count -gt 0) 'script bundles written into mods\'
         # the uninstall keeps the player's on/off list by design; this test started without one
-        Remove-Item "$GameCopy\ModPacks\modpacks.json" -ErrorAction SilentlyContinue
+        Remove-Item "$GameCopy\mods\ModPacks\modpacks.json" -ErrorAction SilentlyContinue
     } else {
         'SKIP  script pack (the game copy has no Scripts folder)'
     }

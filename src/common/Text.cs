@@ -181,7 +181,7 @@ namespace CoCHD
 
             // status / errors
             { "st_saved", new[] { "Einstellungen gespeichert.", "Settings saved." } },
-            { "mods_note", new[] { "Mod-Pakete aus dem Ordner ModPacks des Spiels (erstellt mit DCoTE Mod Studio). Angehakte Pakete werden beim Spielen angewandt; ändern zwei dasselbe, gewinnt das weiter unten.", "Mod packs from the game's ModPacks folder (made with DCoTE Mod Studio). Ticked packs are applied when you press Play; where two change the same thing, the lower one wins." } },
+            { "mods_note", new[] { "Mod-Pakete aus dem Ordner mods\\ModPacks des Spiels (erstellt mit DCoTE Mod Studio). Angehakte Pakete werden beim Spielen angewandt; ändern zwei dasselbe, gewinnt das weiter unten.", "Mod packs from the game's mods\\ModPacks folder (made with DCoTE Mod Studio). Ticked packs are applied when you press Play; where two change the same thing, the lower one wins." } },
             { "mods_none", new[] { "Keine Mod-Pakete gefunden. Mit DCoTE Mod Studio exportierte Pakete erscheinen hier.", "No mod packs found. Packs exported from DCoTE Mod Studio show up here." } },
             { "mods_up", new[] { "Nach oben", "Move up" } },
             { "mods_down", new[] { "Nach unten", "Move down" } },
@@ -196,6 +196,9 @@ namespace CoCHD
             { "mods_file", new[] { "1 Datei", "1 file" } },
             { "mods_broken", new[] { "fehlerhaft", "can't be read" } },
             { "mods_brokeninfo", new[] { "Das Paket im Ordner {0} kann nicht gelesen werden:\n{1}", "The pack in the folder {0} can't be read:\n{1}" } },
+            { "mods_credits", new[] { "Danksagung:", "Credits:" } },
+            { "mods_changes", new[] { "Änderungen:", "Changes:" } },
+            { "mods_madewith", new[] { "Erstellt mit {0}, {1}", "Made with {0}, {1}" } },
             { "mods_newgame", new[] { "Wirkt erst in einem neuen Spiel.", "Takes effect in a new game." } },
             { "mods_needtool", new[] { "Ändert Level-Skripte: dafür wird dcotemod.exe gebraucht (nicht gefunden). Installiere den HD Patch neu.", "Changes level scripts: this needs dcotemod.exe, which was not found. Reinstall the HD Patch." } },
             { "st_mods", new[] { "Mods werden angewandt …", "Applying mods…" } },

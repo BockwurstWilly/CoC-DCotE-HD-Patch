@@ -10,13 +10,14 @@ using DCoTEMods.Packs;
 
 namespace CoCHD
 {
-    // The Mods page: the mod packs in <game>\ModPacks (made with DCoTE Mod Studio, or shipped with the patch),
+    // The Mods page: the mod packs in <game>\mods\ModPacks (made with DCoTE Mod Studio, or shipped with the patch),
     // ticked on or off and put in order. Play writes the ticked ones into <game>\mods, which CoCHD.asi reads.
+    // mods\ is the folder other tools (Vortex, DCoTEHook) use too; packs in the old <game>\ModPacks are moved there.
     partial class LauncherForm
     {
         ModLibrary mods;
         DataGridView modGrid;
-        Label modInfo;
+        TextBox modInfo;
         bool modFilling;
 
         Control BuildModsPage()
@@ -54,7 +55,7 @@ namespace CoCHD
             var what = new DataGridViewTextBoxColumn { ReadOnly = true, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 40, SortMode = DataGridViewColumnSortMode.NotSortable };
             what.DefaultCellStyle.ForeColor = Theme.AccentLight;
             modGrid.Columns.AddRange(new DataGridViewColumn[] { on, name, what });
-            modGrid.Bounds = new Rectangle(RowX + 8, y, RowW - 16, 196);
+            modGrid.Bounds = new Rectangle(RowX + 8, y, RowW - 16, 160);
             modGrid.CurrentCellDirtyStateChanged += (o, e) =>
             {
                 if (modGrid.IsCurrentCellDirty) modGrid.CommitEdit(DataGridViewDataErrorContexts.Commit);
@@ -62,13 +63,24 @@ namespace CoCHD
             modGrid.CellValueChanged += OnModToggled;
             modGrid.SelectionChanged += (o, e) => ShowModInfo();
             p.Controls.Add(modGrid);
-            y += 204;
+            y += 168;
 
-            modInfo = Theme.Label("", Theme.Small, Theme.TextDim);
-            modInfo.AutoSize = false;
-            modInfo.Bounds = new Rectangle(RowX + 8, y, RowW - 16, 74);
+            // the selected pack: its description, credits and the list of what it changes, which can be long, so it scrolls
+            modInfo = new TextBox
+            {
+                Multiline = true,
+                ReadOnly = true,
+                WordWrap = true,
+                ScrollBars = ScrollBars.Vertical,
+                BorderStyle = BorderStyle.None,
+                BackColor = Theme.Back,
+                ForeColor = Theme.TextDim,
+                Font = Theme.Small,
+                TabStop = false,
+                Bounds = new Rectangle(RowX + 8, y, RowW - 16, 110),
+            };
             p.Controls.Add(modInfo);
-            y += 80;
+            y += 116;
 
             int bw = (RowW - 16 - 24) / 4;
             var up = new RetroButton { Text = T.Get("mods_up"), Bounds = new Rectangle(RowX + 8, y, bw, 32) };
@@ -175,8 +187,27 @@ namespace CoCHD
                 lines.Add(T.Get("mods_needtool"));
                 warn = true;
             }
+            if (pack.Attribution.Length > 0)
+            {
+                lines.Add("");
+                lines.Add(T.Get("mods_credits"));
+                lines.Add(pack.Attribution);
+            }
+            if (pack.Changes.Count > 0)
+            {
+                lines.Add("");
+                lines.Add(T.Get("mods_changes"));
+                foreach (var c in pack.Changes)
+                    lines.Add("  - " + c);
+            }
+            if (pack.MadeWith.Length > 0 || pack.Updated.Length > 0)
+            {
+                lines.Add("");
+                lines.Add(T.Get("mods_madewith", pack.MadeWith.Length > 0 ? pack.MadeWith : "?", pack.Updated.Length > 0 ? pack.Updated : "?"));
+            }
             modInfo.ForeColor = warn ? Theme.Warn : Theme.TextDim;
-            modInfo.Text = string.Join("\n", lines.ToArray());
+            // a TextBox wants \r\n; descriptions and credits come with \n
+            modInfo.Text = string.Join("\n", lines.ToArray()).Replace("\r\n", "\n").Replace("\n", "\r\n");
         }
 
         void OnModToggled(object sender, DataGridViewCellEventArgs e)
@@ -204,7 +235,7 @@ namespace CoCHD
         }
 
         /// <summary>dcotemod.exe, which builds the level scripts of packs that edit them: the one DCoTE Mod
-        /// Studio last recorded, the one the HD Patch installs, or one put next to the game exe or into ModPacks.</summary>
+        /// Studio last recorded, the one the HD Patch installs, or one put next to the game exe or into mods\ModPacks.</summary>
         string ModTool()
         {
             var candidates = new List<string>();
