@@ -204,11 +204,12 @@ namespace CoCHD
         }
 
         /// <summary>dcotemod.exe, which builds the level scripts of packs that edit them: the one DCoTE Mod
-        /// Studio last recorded, or one put next to the game exe or into ModPacks.</summary>
+        /// Studio last recorded, the one the HD Patch installs, or one put next to the game exe or into ModPacks.</summary>
         string ModTool()
         {
             var candidates = new List<string>();
             if (mods != null && !string.IsNullOrEmpty(mods.Tool)) candidates.Add(mods.Tool);
+            candidates.Add(Path.Combine(dir, @"_HDPatch\DCoTE-mods\dcotemod.exe"));
             candidates.Add(Path.Combine(dir, @"Engine\dcotemod.exe"));
             candidates.Add(Path.Combine(dir, ModLibrary.PacksFolder, "dcotemod.exe"));
             return candidates.FirstOrDefault(File.Exists);

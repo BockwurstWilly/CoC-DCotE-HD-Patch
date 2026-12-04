@@ -21,6 +21,7 @@ One setup, and the game runs at your monitor's resolution, survives Alt+Tab and 
 | Controller | Xbox controllers and PlayStation controllers (DualShock 4, DualSense – read directly over USB or Bluetooth, no Steam or DS4Windows needed), translated into your key bindings. Default layout as in the Xbox version's manual; analog walking speed and any walking direction; d-pad navigates the menus |
 | Sound | FMOD Ex mixes everything in software, without EAX or hardware 3D – the patch deliberately adds nothing |
 | Game | skip the logo videos (story videos stay), subtitles, game language |
+| Mods | the Mods tab lists the mod packs in `ModPacks\` (five come with the patch: All Weapons, God Mode, More Ammo, Unlock Extras, Debug Menu); Play applies the ticked ones. Packs that edit level scripts are rebuilt with [DCoTE-mods](https://github.com/coreydwillis/DCoTE-mods)' `dcotemod.exe`, which the setup installs into `_HDPatch\DCoTE-mods` |
 | Launcher | English or German (follows Windows, switchable under About); usable with a controller – d-pad/stick select and change, A switches, LB/RB change the page, Y applies, Start plays |
 
 ![Controller](docs/launcher_controller.png)
@@ -57,6 +58,7 @@ Requirements:
 - Windows 10/11, Windows PowerShell 5.1
 - Visual Studio 2022 Build Tools with "Desktop development with C++" (MSVC x86 for `CoCHD.asi`)
 - .NET Framework 4.x (part of Windows; `csc.exe` for C# 7.3)
+- A build of [DCoTE-mods](https://github.com/coreydwillis/DCoTE-mods) (its `build.ps1`), whose `dist` folder is bundled. It is found in `..\DCoTE-mods\dist`; pass `-DCoTEMod <dist folder>` if it is elsewhere
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1

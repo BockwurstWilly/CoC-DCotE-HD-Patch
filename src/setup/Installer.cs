@@ -73,12 +73,15 @@ namespace CoCHD
                 log(T.Get("log_update"));
             }
 
-            // 2. payload: Engine\... into the game, doc\... into _HDPatch
+            // 2. payload: Engine\... and ModPacks\... into the game, doc\... into _HDPatch, DCoTE-mods\... (dcotemod.exe,
+            //    which the launcher runs for mod packs that edit level scripts) into _HDPatch\DCoTE-mods
             var asm = Assembly.GetExecutingAssembly();
             foreach (var res in asm.GetManifestResourceNames().Where(r => r.StartsWith(Resource)).OrderBy(r => r))
             {
                 var rel = res.Substring(Resource.Length).Replace('/', '\\');
-                string target = rel.StartsWith(@"doc\") ? Path.Combine(dir, PatchDir, rel.Substring(4)) : Path.Combine(dir, rel);
+                string target = rel.StartsWith(@"doc\") ? Path.Combine(dir, PatchDir, rel.Substring(4))
+                    : rel.StartsWith(@"DCoTE-mods\") ? Path.Combine(dir, PatchDir, rel)
+                    : Path.Combine(dir, rel);
                 if (UserSettings.Contains(rel, StringComparer.OrdinalIgnoreCase) && File.Exists(target))
                 {
                     log(T.Get("log_keep", rel));
