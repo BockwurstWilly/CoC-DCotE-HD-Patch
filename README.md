@@ -126,6 +126,12 @@ Everything happens in memory; apart from the Large Address Aware bit the exe sta
 
 Details and versions: [THIRD-PARTY.txt](THIRD-PARTY.txt).
 
+## About AI
+
+The patch and launcher were developed with the help of an AI coding assistant (Claude), under the maintainer's
+direction and review. The launcher's Mods tab is meant for human-made mod content: packs made by people with
+[DCoTE-mods](https://github.com/coreydwillis/DCoTE-mods) or by hand.
+
 ## License
 
 © 2026 [BockwurstWilly](https://github.com/BockwurstWilly) – the patch's own code and docs are licensed under the
