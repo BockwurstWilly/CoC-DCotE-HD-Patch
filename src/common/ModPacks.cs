@@ -1,16 +1,15 @@
-// Copied unchanged from DCoTE-mods (https://github.com/coreydwillis/DCoTE-mods, src/shared/ModPacks.cs, MIT License).
-// Update it there and copy it here, so dcotemod.exe and the launcher read mod packs the same way.
 // DCoTE-mods - mod packs: reading them, turning them on and off, and applying the enabled ones.
 // Shared by dcotemod.exe and the HD Patch launcher (C# 7.3 on .NET Framework 4: nothing newer here).
 // Format: docs/mod-packs.md. MIT License - see LICENSE in the DCoTE-mods repository.
 //
-//   <game>\ModPacks\<id>\modpack.json   one pack (files\ next to it holds files that override the game's)
-//   <game>\ModPacks\modpacks.json       which packs are on, and their order (later packs win)
-//   <game>\mods\                        what Apply writes: the game reads <game>\mods\X instead of <game>\X
-//                                       through the CreateFileA hook in CoCHD.asi (or sucklead's DCoTEHook,
-//                                       which uses the same layout); mods\Settings\<Name>.xml replaces one
-//                                       of the settings XMLs built into the game's exe.
+//   <game>\mods\                        the game reads <game>\mods\X instead of <game>\X through the
+//                                       CreateFileA hook in CoCHD.asi, or sucklead's DCoTEHook, which uses the
+//                                       same folder; it is also where Vortex installs this game's mods.
+//                                       mods\Settings\<Name>.xml replaces a settings XML built into the exe.
+//   <game>\mods\ModPacks\<id>\modpack.json   one pack (files\ next to it holds files that override the game's)
+//   <game>\mods\ModPacks\modpacks.json       which packs are on, and their order (later packs win)
 //   <game>\mods\.modpacks.txt           the files Apply wrote, so Clear removes only those
+//   <game>\ModPacks\                    where packs were kept before; moved into mods\ModPacks when read
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -119,6 +118,12 @@ namespace DCoTEMods.Packs
         public const int Format = 1;
 
         public string Id, Name, Version, Author, Description, Folder;
+        /// <summary>Credits: whose work the mod uses or builds on, written by the mod's author.</summary>
+        public string Attribution = "";
+        /// <summary>What the mod changes, one line each; made by the tool that exported it.</summary>
+        public List<string> Changes = new List<string>();
+        /// <summary>The tool that made the pack, e.g. "DCoTE Mod Studio 0.2.0", and when (yyyy-MM-dd).</summary>
+        public string MadeWith = "", Updated = "";
         /// <summary>Changes that only take effect when a new game is started (scripts that run once per level, etc.).</summary>
         public bool NewGame;
         public List<string> Tags = new List<string>();
@@ -144,7 +149,12 @@ namespace DCoTEMods.Packs
                 Author = MiniJson.Str(o, "author", ""),
                 Description = MiniJson.Text(o, "description") ?? "",
                 NewGame = MiniJson.Bool(o, "new_game"),
+                Attribution = MiniJson.Text(o, "attribution") ?? "",
+                MadeWith = MiniJson.Str(o, "made_with", ""),
+                Updated = MiniJson.Str(o, "updated", ""),
             };
+            foreach (object c in MiniJson.List(o, "changes"))
+                if (c != null) p.Changes.Add(c.ToString());
             p.Name = MiniJson.Str(o, "name", p.Id);
             foreach (object t in MiniJson.List(o, "tags"))
                 if (t != null) p.Tags.Add(t.ToString());
@@ -194,6 +204,10 @@ namespace DCoTEMods.Packs
             o["version"] = Version;
             o["author"] = Author ?? "";
             o["description"] = Description ?? "";
+            if (!string.IsNullOrEmpty(Attribution)) o["attribution"] = Attribution;
+            if (Changes.Count > 0) o["changes"] = Changes.Cast<object>().ToList();
+            if (!string.IsNullOrEmpty(MadeWith)) o["made_with"] = MadeWith;
+            if (!string.IsNullOrEmpty(Updated)) o["updated"] = Updated;
             o["new_game"] = NewGame;
             o["tags"] = Tags.Cast<object>().ToList();
             var scripts = new List<object>();
@@ -279,7 +293,10 @@ namespace DCoTEMods.Packs
     /// <summary>The ModPacks folder of one game install.</summary>
     public sealed class ModLibrary
     {
-        public const string PacksFolder = "ModPacks";
+        /// <summary>Inside the mods folder, which other tools (Vortex, DCoTEHook) use too.</summary>
+        public const string PacksFolder = @"mods\ModPacks";
+        /// <summary>Where packs were kept before; moved into PacksFolder by Reload.</summary>
+        public const string OldPacksFolder = "ModPacks";
         public const string StateFile = "modpacks.json";
         public const string OverlayFolder = "mods";
         public const string Manifest = ".modpacks.txt";
@@ -317,6 +334,7 @@ namespace DCoTEMods.Packs
             Packs.Clear();
             Broken.Clear();
             Enabled.Clear();
+            MoveOldPacks();
             var order = new List<string>();
             string state = Path.Combine(Root, StateFile);
             if (File.Exists(state))
@@ -348,6 +366,31 @@ namespace DCoTEMods.Packs
             };
             Packs.AddRange(found.OrderBy(rank).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase));
             Enabled.RemoveAll(e => Get(e) == null);
+        }
+
+        /// <summary>Moves packs (and the on/off state) from the old ModPacks folder into mods\ModPacks. A pack whose
+        /// id is in both is left where it is. The old folder is removed once it is empty.</summary>
+        private void MoveOldPacks()
+        {
+            string old = Path.Combine(Game, OldPacksFolder);
+            if (!Directory.Exists(old))
+                return;
+            try
+            {
+                Directory.CreateDirectory(Root);
+                foreach (string entry in Directory.GetFileSystemEntries(old))
+                {
+                    string dest = Path.Combine(Root, Path.GetFileName(entry));
+                    if (Directory.Exists(entry) && !Directory.Exists(dest))
+                        Directory.Move(entry, dest);
+                    else if (File.Exists(entry) && !File.Exists(dest))
+                        File.Move(entry, dest);
+                }
+                if (!Directory.EnumerateFileSystemEntries(old).Any())
+                    Directory.Delete(old);
+            }
+            catch (IOException) { /* in use or not allowed: read them next time */ }
+            catch (UnauthorizedAccessException) { }
         }
 
         public void Save()
