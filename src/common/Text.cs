@@ -177,6 +177,8 @@ namespace CoCHD
             { "lang_auto", new[] { "Automatisch (Windows-Sprache)", "Automatic (Windows language)" } },
             { "info_open", new[] { "Spielordner", "Game folder" } },
             { "info_readme", new[] { "Liesmich", "Readme" } },
+            { "info_manual", new[] { "Handbuch", "Game manual" } },
+            { "manual_pick", new[] { "Wo ist das Handbuch (PDF)? GOG bietet es Besitzern des Spiels als Extra zum Download an.", "Where is the game manual (PDF)? GOG offers it to owners of the game as an extra download." } },
             { "info_uninstall", new[] { "Patch entfernen", "Remove patch" } },
 
             // status / errors

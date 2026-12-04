@@ -718,7 +718,7 @@ namespace CoCHD
                 Application.Restart();
             };
             y += 12;
-            int bw = (RowW - 16 - 16) / 3;
+            int bw = (RowW - 16 - 24) / 4;
             var open = new RetroButton { Text = T.Get("info_open") };
             open.Bounds = new Rectangle(RowX + 8, y, bw, 32);
             open.Click += (o, e) => Process.Start("explorer.exe", "\"" + dir + "\"");
@@ -729,8 +729,11 @@ namespace CoCHD
                 var r = Path.Combine(dir, @"_HDPatch\README.txt");
                 if (File.Exists(r)) Process.Start("notepad.exe", "\"" + r + "\"");
             };
+            var manual = new RetroButton { Text = T.Get("info_manual") };
+            manual.Bounds = new Rectangle(readme.Right + 8, y, bw, 32);
+            manual.Click += (o, e) => OpenManual();
             var remove = new RetroButton { Text = T.Get("info_uninstall") };
-            remove.Bounds = new Rectangle(readme.Right + 8, y, bw, 32);
+            remove.Bounds = new Rectangle(manual.Right + 8, y, bw, 32);
             remove.Click += (o, e) =>
             {
                 // the uninstaller replaces this launcher with the original: start it, then get out of its way
@@ -740,8 +743,57 @@ namespace CoCHD
                 Process.Start(new ProcessStartInfo(u, "/uninstall") { WorkingDirectory = dir });
                 Close();
             };
-            p.Controls.AddRange(new Control[] { open, readme, remove });
+            p.Controls.AddRange(new Control[] { open, readme, manual, remove });
             return p;
+        }
+
+        /// <summary>Opens the player's own copy of the game manual (a PDF that GOG gives owners as a separate
+        /// download; the patch does not ship it). Looks where it was found last time, in the game folder and in
+        /// Downloads, and otherwise asks for the file once.</summary>
+        void OpenManual()
+        {
+            string ini = Path.Combine(dir, PatchSettings.CocHdIni);
+            string found = null;
+            try { found = IniDoc.Load(ini).Get("Launcher", "Manual", ""); } catch (Exception) { }
+            if (string.IsNullOrEmpty(found) || !File.Exists(found))
+            {
+                found = null;
+                var places = new List<string> { dir, Path.Combine(dir, "_HDPatch") };
+                string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+                places.Add(downloads);
+                foreach (var place in places.Where(Directory.Exists))
+                {
+                    try
+                    {
+                        found = Directory.GetFiles(place, "*.pdf").FirstOrDefault(f =>
+                        {
+                            string n = Path.GetFileName(f).ToLowerInvariant();
+                            return n.Contains("manual") && (place != downloads || n.Contains("cthulhu"));
+                        });
+                    }
+                    catch (Exception) { }
+                    if (found != null)
+                        break;
+                }
+            }
+            if (found == null)
+            {
+                using (var fd = new OpenFileDialog { Title = T.Get("manual_pick"), Filter = "PDF (*.pdf)|*.pdf" })
+                {
+                    if (fd.ShowDialog(this) != DialogResult.OK)
+                        return;
+                    found = fd.FileName;
+                }
+            }
+            try
+            {
+                var doc = IniDoc.Load(ini);
+                doc.Set("Launcher", "Manual", found);
+                doc.Save();
+            }
+            catch (Exception) { }
+            try { Process.Start(new ProcessStartInfo(found) { UseShellExecute = true }); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, T.Get("info_manual")); }
         }
 
         // ---- values --------------------------------------------------------------------------------
