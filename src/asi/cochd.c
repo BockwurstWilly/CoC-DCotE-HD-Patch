@@ -2172,9 +2172,34 @@ typedef long (WINAPI *D3DXFromFileExA_t)(void *, LPCSTR, UINT, UINT, UINT, DWORD
 static D3DXFromFileA_t real_D3DXFromFileA;
 static D3DXFromFileExA_t real_D3DXFromFileExA;
 
+/* Menu pictures may come as "..\X" or as a plain relative path ("MainMenu/EngagingScreens/x.dds"): try
+ * mods\X for both, with '/' read as '\'. Logs the first pictures it sees, to find the names the game uses. */
+static BOOL mod_picture(LPCSTR name, char *buf, size_t n)
+{
+    char *c;
+    DWORD a;
+
+    if (mod_path(name, buf, n))
+        return TRUE;
+    if (!mods_on || !name || !name[0] || name[0] == '.' || name[0] == '\\' || name[0] == '/' || name[1] == ':')
+        return FALSE;
+    if (_snprintf(buf, n, "%s%s", mods_dir, name) < 0)
+        return FALSE;
+    buf[n - 1] = 0;
+    for (c = buf; *c; c++)
+        if (*c == '/') *c = '\\';
+    a = real_GetFileAttributesA ? real_GetFileAttributesA(buf) : GetFileAttributesA(buf);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
 static LPCSTR mod_or(LPCSTR name, char *buf, size_t n)
 {
-    if (!mod_path(name, buf, n))
+    {
+        static volatile LONG seen;
+        if (log_file && InterlockedIncrement(&seen) <= 60)
+            logm("picture: %s", name ? name : "-");
+    }
+    if (!mod_picture(name, buf, n))
         return name;
     if (InterlockedIncrement(&mods_redirects) <= 200)
         logm("mods: %s", buf);
