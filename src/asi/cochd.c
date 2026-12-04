@@ -2172,9 +2172,34 @@ typedef long (WINAPI *D3DXFromFileExA_t)(void *, LPCSTR, UINT, UINT, UINT, DWORD
 static D3DXFromFileA_t real_D3DXFromFileA;
 static D3DXFromFileExA_t real_D3DXFromFileExA;
 
+/* Menu pictures may come as "..\X" or as a plain relative path ("MainMenu/EngagingScreens/x.dds"): try
+ * mods\X for both, with '/' read as '\'. Logs the first pictures it sees, to find the names the game uses. */
+static BOOL mod_picture(LPCSTR name, char *buf, size_t n)
+{
+    char *c;
+    DWORD a;
+
+    if (mod_path(name, buf, n))
+        return TRUE;
+    if (!mods_on || !name || !name[0] || name[0] == '.' || name[0] == '\\' || name[0] == '/' || name[1] == ':')
+        return FALSE;
+    if (_snprintf(buf, n, "%s%s", mods_dir, name) < 0)
+        return FALSE;
+    buf[n - 1] = 0;
+    for (c = buf; *c; c++)
+        if (*c == '/') *c = '\\';
+    a = real_GetFileAttributesA ? real_GetFileAttributesA(buf) : GetFileAttributesA(buf);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
 static LPCSTR mod_or(LPCSTR name, char *buf, size_t n)
 {
-    if (!mod_path(name, buf, n))
+    {
+        static volatile LONG seen;
+        if (log_file && InterlockedIncrement(&seen) <= 60)
+            logm("picture: %s", name ? name : "-");
+    }
+    if (!mod_picture(name, buf, n))
         return name;
     if (InterlockedIncrement(&mods_redirects) <= 200)
         logm("mods: %s", buf);
@@ -2338,6 +2363,82 @@ static void init_mods(void)
         logm("mods: a D3DX texture loader was not hooked, menu pictures in mods are not used");
 }
 
+/* ---- script trace and crash report (only with [Debug] Log=1) ------------------------------------
+ * The game's scripts start with Print("<name>.hfs"); the game sends its debug text to OutputDebugStringA.
+ * Keep the last lines, log them, and when the game crashes, write the crash address and those lines,
+ * so a crash can be traced to the script that was running. */
+
+#define TRACE_LINES 48
+static char trace_ring[TRACE_LINES][160];
+static volatile LONG trace_next, trace_logged;
+static CRITICAL_SECTION trace_lock;
+typedef void (WINAPI *OutputDebugStringA_t)(LPCSTR);
+typedef LPTOP_LEVEL_EXCEPTION_FILTER (WINAPI *SetUnhandledExceptionFilter_t)(LPTOP_LEVEL_EXCEPTION_FILTER);
+static OutputDebugStringA_t real_OutputDebugStringA;
+static SetUnhandledExceptionFilter_t real_SetUnhandledExceptionFilter;
+static LPTOP_LEVEL_EXCEPTION_FILTER game_filter;
+
+static void WINAPI Hook_OutputDebugStringA(LPCSTR s)
+{
+    if (s && s[0]) {
+        size_t n;
+        char *d;
+        EnterCriticalSection(&trace_lock);
+        d = trace_ring[trace_next++ % TRACE_LINES];
+        lstrcpynA(d, s, sizeof(trace_ring[0]));
+        for (n = lstrlenA(d); n > 0 && (d[n - 1] == '\n' || d[n - 1] == '\r'); n--)
+            d[n - 1] = 0;
+        if (InterlockedIncrement(&trace_logged) <= 20000)
+            logm("debug: %s", d);
+        LeaveCriticalSection(&trace_lock);
+    }
+    if (real_OutputDebugStringA)
+        real_OutputDebugStringA(s);
+}
+
+static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
+{
+    static volatile LONG once;
+    if (InterlockedIncrement(&once) == 1 && ep && ep->ExceptionRecord) {
+        EXCEPTION_RECORD *r = ep->ExceptionRecord;
+        HMODULE m = NULL;
+        char mod[MAX_PATH] = "?";
+        LONG i, first;
+        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)r->ExceptionAddress, &m);
+        if (m)
+            GetModuleFileNameA(m, mod, sizeof(mod));
+        logm("CRASH: exception %08lX at %p (%s+%lX)", r->ExceptionCode, r->ExceptionAddress,
+             strrchr(mod, '\\') ? strrchr(mod, '\\') + 1 : mod, m ? (unsigned long)((char *)r->ExceptionAddress - (char *)m) : 0UL);
+        if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r->NumberParameters >= 2)
+            logm("CRASH: %s address %p", r->ExceptionInformation[0] ? "writing" : "reading", (void *)r->ExceptionInformation[1]);
+        logm("CRASH: last debug lines, oldest first:");
+        first = trace_next > TRACE_LINES ? trace_next - TRACE_LINES : 0;
+        for (i = first; i < trace_next; i++)
+            logm("  %s", trace_ring[i % TRACE_LINES]);
+    }
+    return game_filter ? game_filter(ep) : EXCEPTION_CONTINUE_SEARCH;
+}
+
+/* the game may set its own filter: keep ours first and call theirs after */
+static LPTOP_LEVEL_EXCEPTION_FILTER WINAPI Hook_SetUnhandledExceptionFilter(LPTOP_LEVEL_EXCEPTION_FILTER f)
+{
+    LPTOP_LEVEL_EXCEPTION_FILTER prev = game_filter;
+    if (f != crash_filter)
+        game_filter = f;
+    return prev;
+}
+
+static void init_trace(void)
+{
+    InitializeCriticalSection(&trace_lock);
+    real_OutputDebugStringA = (OutputDebugStringA_t)patch_iat("KERNEL32.dll", "OutputDebugStringA", Hook_OutputDebugStringA);
+    SetUnhandledExceptionFilter(crash_filter);
+    real_SetUnhandledExceptionFilter = (SetUnhandledExceptionFilter_t)patch_iat("KERNEL32.dll", "SetUnhandledExceptionFilter",
+                                                                                Hook_SetUnhandledExceptionFilter);
+    logm("trace: debug text %s, crash report on", real_OutputDebugStringA ? "logged" : "not hooked");
+}
+
 /* ---- entry --------------------------------------------------------------------------------- */
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
@@ -2374,6 +2475,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         if (cfg.save_time_24h)
             real_GetTimeFormatA = (GetTimeFormatA_t)patch_iat("KERNEL32.dll", "GetTimeFormatA", Hook_GetTimeFormatA);
         if (cfg.log) {
+            init_trace();
             real_RemoveDirectoryA = (PathOp_t)patch_iat("KERNEL32.dll", "RemoveDirectoryA", Hook_RemoveDirectoryA);
             real_DeleteFileA = (PathOp_t)patch_iat("KERNEL32.dll", "DeleteFileA", Hook_DeleteFileA);
             real_CreateDirectoryA = (CreateDirectoryA_t)patch_iat("KERNEL32.dll", "CreateDirectoryA", Hook_CreateDirectoryA);
