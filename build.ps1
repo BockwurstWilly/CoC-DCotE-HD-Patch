@@ -25,7 +25,8 @@ function Invoke-Checked([string]$what, [scriptblock]$cmd) {
 
 # --- dcotemod.exe (checked first, so a release never ships without it) ----------------------------
 if (-not $DCoTEMod) { $DCoTEMod = Join-Path (Split-Path $root -Parent) 'DCoTE-mods\dist' }
-$dcotemodFiles = 'dcotemod.exe', 'functiontable.csv', 'fixtable.csv', 'LICENSE.txt', 'LICENSE-sucklead-DCoTETools.txt', 'CREDITS.md'
+$dcotemodFiles = 'dcotemod.exe', 'functiontable.csv', 'fixtable.csv', 'LICENSE.txt', 'LICENSE-sucklead-DCoTETools.txt', 'CREDITS.md',
+                  'LICENSE-NAudio.txt', 'LICENSE-NVorbis.txt', 'LICENSE-OggVorbisEncoder.txt', 'LICENSE-libvorbis.txt'
 foreach ($f in $dcotemodFiles) {
     if (-not (Test-Path (Join-Path $DCoTEMod $f))) {
         throw "DCoTE-mods build not found: $(Join-Path $DCoTEMod $f) is missing. Run build.ps1 in DCoTE-mods, or pass -DCoTEMod <its dist folder>."
