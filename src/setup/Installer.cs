@@ -189,6 +189,35 @@ namespace CoCHD
 
         // ---- uninstall -------------------------------------------------------------------------------
 
+        // mod packs: the files Play wrote into mods\, the packs the patch shipped and the build cache;
+        // packs the player added (and their on/off list) stay
+        void RemoveModPacks(string dir)
+        {
+            try { new DCoTEMods.Packs.ModLibrary(dir).Clear(); }
+            catch (Exception ex) { log(ex.Message); }
+            var packs = Path.Combine(dir, DCoTEMods.Packs.ModLibrary.PacksFolder);
+            if (!Directory.Exists(packs))
+                return;
+            var shipped = Assembly.GetExecutingAssembly().GetManifestResourceNames()
+                .Where(r => r.StartsWith(Resource + "ModPacks/"))
+                .Select(r => r.Substring(Resource.Length + "ModPacks/".Length).Split('/')[0])
+                .Distinct();
+            foreach (var id in shipped)
+            {
+                var d = Path.Combine(packs, id);
+                if (Directory.Exists(d))
+                {
+                    Directory.Delete(d, true);
+                    log(T.Get("log_delete", @"ModPacks\" + id));
+                }
+            }
+            var cache = Path.Combine(packs, ".cache");
+            if (Directory.Exists(cache))
+                Directory.Delete(cache, true);
+            if (!Directory.EnumerateDirectories(packs).Any())
+                Directory.Delete(packs, true);
+        }
+
         public void Uninstall(string dir)
         {
             if (Game.IsRunning())
@@ -201,6 +230,7 @@ namespace CoCHD
             PatchSettings.SetIntrosHidden(dir, false);
             foreach (var name in Added)
                 Delete(Path.Combine(dir, name));
+            RemoveModPacks(dir);
             foreach (var name in Replaced)
             {
                 var b = Path.Combine(backup, name);

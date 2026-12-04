@@ -57,6 +57,11 @@
  *    keeps them 3 characters shorter. With [Debug] Log=1 every folder and file the game creates
  *    or deletes under Documents\Bethesda is logged, so a failed overwrite shows up in the log.
  *
+ * 8. Mod packs. When <game>\mods exists (the launcher's Mods tab writes the ticked DCoTE-mods packs
+ *    into it), a file the game opens as "..\X" is read from <game>\mods\X if that is there, and
+ *    mods\Settings\<name>.xml replaces one of the settings XMLs built into the exe (weapons, inventory,
+ *    AI, ...), written into memory before the game starts. Same layout as sucklead's DCoTEHook.
+ *
  * Diagnostics: [Debug] Log=1 writes Engine\scripts\CoCHD.log.
  *
  * Build (x86): see build.ps1
@@ -2050,7 +2055,10 @@ static HRESULT WINAPI Hook_DirectInput8Create(HINSTANCE inst, DWORD ver, REFIID 
     return hr;
 }
 
-/* ---- FMOD Ex (diagnostics only: the game's audio setup is left exactly as shipped) ---------- */
+/* ---- FMOD Ex (diagnostics, and mod pack sounds: the game's audio setup is left as shipped) --- */
+
+static BOOL mod_path(LPCSTR path, char *out, size_t n);
+static volatile LONG mods_redirects;
 
 typedef int (WINAPI *FMOD_System_Init_t)(void *, int, unsigned, void *);
 typedef int (WINAPI *FMOD_Get1_t)(void *, int *);
@@ -2086,7 +2094,212 @@ static int WINAPI Hook_FMOD_CreateSound(void *sys, const char *name, unsigned mo
         sound_modes_seen |= mode;
         logm("FMOD sound mode %08x (%s)", mode, name && !(mode & 0x800) ? name : "-");
     }
+    if (name && !(mode & 0x800 /* FMOD_OPENMEMORY */)) {
+        char mod[MAX_PATH];
+        if (mod_path(name, mod, sizeof(mod))) {
+            if (InterlockedIncrement(&mods_redirects) <= 200)
+                logm("mods: %s", mod);
+            return real_FMOD_CreateSound(sys, mod, mode, info, sound);
+        }
+    }
     return real_FMOD_CreateSound(sys, name, mode, info, sound);
+}
+
+/* ---- mod packs ------------------------------------------------------------------------------
+ * The launcher's Mods tab (DCoTE-mods mod packs) writes the enabled packs into <game>\mods, laid out
+ * like the game folder, the way sucklead's DCoTEHook (MIT, github.com/sucklead/DCoTEHook) does it:
+ *   - the game opens its files with paths relative to Engine ("..\Scripts\01_house.bat"); when
+ *     <game>\mods has the same file, that one is opened instead (CreateFileA, GetFileAttributesA and
+ *     FMOD's sound names);
+ *   - mods\Settings\<name>.xml replaces one of the settings XMLs built into CoCMainWin32.exe. They are
+ *     written into the exe's memory here, before the game runs (the ranges are DCoTEHook's). The game
+ *     keeps each XML's length in the 4 bytes after it, so a replacement may not be longer than the
+ *     original; a shorter one is padded with spaces. */
+
+static char mods_dir[MAX_PATH]; /* "<game>\mods\" */
+static BOOL mods_on;
+static volatile LONG mods_redirects;
+
+typedef HANDLE (WINAPI *CreateFileA_t)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+typedef DWORD (WINAPI *GetFileAttributesA_t)(LPCSTR);
+static CreateFileA_t real_CreateFileA;
+static GetFileAttributesA_t real_GetFileAttributesA;
+
+/* <game>\mods\X for a game path "..\X", if that file exists. */
+static BOOL mod_path(LPCSTR path, char *out, size_t n)
+{
+    DWORD a;
+
+    if (!mods_on || !path || path[0] != '.' || path[1] != '.' || (path[2] != '\\' && path[2] != '/'))
+        return FALSE;
+    if (_snprintf(out, n, "%s%s", mods_dir, path + 3) < 0)
+        return FALSE;
+    out[n - 1] = 0;
+    a = real_GetFileAttributesA ? real_GetFileAttributesA(out) : GetFileAttributesA(out);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static HANDLE WINAPI Hook_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa,
+                                      DWORD disposition, DWORD flags, HANDLE tmpl)
+{
+    char mod[MAX_PATH];
+
+    if (!(access & (GENERIC_WRITE | GENERIC_ALL)) && disposition == OPEN_EXISTING && mod_path(name, mod, sizeof(mod))) {
+        if (InterlockedIncrement(&mods_redirects) <= 200)
+            logm("mods: %s", mod);
+        return real_CreateFileA(mod, access, share, sa, disposition, flags, tmpl);
+    }
+    {
+        static volatile LONG seen;
+        if (log_file && InterlockedIncrement(&seen) <= 40)
+            logm("open: %s", name ? name : "-");
+    }
+    return real_CreateFileA(name, access, share, sa, disposition, flags, tmpl);
+}
+
+static DWORD WINAPI Hook_GetFileAttributesA(LPCSTR name)
+{
+    char mod[MAX_PATH];
+
+    return real_GetFileAttributesA(mod_path(name, mod, sizeof(mod)) ? mod : name);
+}
+
+static const struct {
+    const char *name, *root;
+    DWORD start, range, lead; /* relative to the image base; lead: bytes of the text before start */
+} mod_xmls[] = {
+    {"settings", "DCoTESettings", 2369008, 19290, 0},
+    {"LanguageRemap", "LangRemap", 2395928, 635, 0},
+    {"Weapons", "WeaponAndDamageData", 2396568, 4011, 0},
+    {"SoundData", "SoundData", 2400584, 1341, 0},
+    {"PoolSizes", "PoolSizes", 2401936, 17414, 0},
+    {"MythosRanking", "MythosRanking", 2419360, 4349, 0},
+    {"MusicData", "SoundData", 2423720, 16560, 0},
+    {"MemoryLayout", "MemoryLayout", 2440288, 26121, 0},
+    {"Materials", "Materials", 2466416, 16939, 0},
+    {"Levels", "LevelSettings", 2483360, 34233, 0},
+    {"Journal", "Journal", 2517600, 501, 0},
+    {"Inventory", "Inventory", 2518112, 11938, 0},
+    {"DebugUser", "DebugSettings", 2530056, 75, 0},
+    {"DebugScripts", "DebugScripts", 2530136, 7462, 0},
+    {"DebugCulling", "DebugCulling", 2537608, 223, 0},
+    {"Cinematics", "Cinematics", 2537840, 669, 0},
+    {"Category0", "Category", 2538520, 4814, 0},
+    {"Category1", "Category", 2543344, 18968, 0},
+    {"Category2", "Category", 2562320, 14614, 0},
+    {"BonusItem", "BonusItems", 2576944, 1280, 0},
+    {"BloodSettings", "BloodData", 2578232, 109, 0},
+    {"AnimSettings", "Anim_Settings", 2578352, 17246, 0},
+    {"AITacticsSettings", "Tactics_Settings", 2595608, 4880, 0},
+    {"AISpeedSettings", "AI_Speed_Settings", 2600496, 18476, 0},
+    {"AICharacterTypeSettings", "AI_Settings", 2620320, 40721, 1344},
+};
+
+/* The length of the game's own text at p, checked against the length the game stores after it. */
+static DWORD xml_length(const BYTE *p, DWORD range, DWORD lead)
+{
+    DWORD z = 0, l;
+
+    while (z < range + 8 && p[z])
+        z++;
+    for (l = z + 1; l-- > 0 && l + 4 >= z;)
+        if (*(const DWORD *)(p + ((l + lead + 3) & ~3u) - lead) == l + lead)
+            return l;
+    return 0;
+}
+
+/* Whether the first element of the text (after comments) is <root. */
+static BOOL xml_root_is(const char *t, DWORD n, const char *root)
+{
+    DWORD i = 0, k = (DWORD)strlen(root);
+
+    while (i + 4 <= n) {
+        if (t[i] == '<' && t[i + 1] == '!' && t[i + 2] == '-' && t[i + 3] == '-') {
+            for (i += 4; i + 3 <= n && !(t[i] == '-' && t[i + 1] == '-' && t[i + 2] == '>'); i++)
+                ;
+            i += 3;
+        } else if (t[i] == '<') {
+            return i + 1 + k <= n && memcmp(t + i + 1, root, k) == 0;
+        } else {
+            i++;
+        }
+    }
+    return FALSE;
+}
+
+static void import_mod_xmls(void)
+{
+    BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    int i;
+
+    for (i = 0; i < (int)(sizeof(mod_xmls) / sizeof(mod_xmls[0])); i++) {
+        char path[MAX_PATH], *buf;
+        BYTE *at = base + mod_xmls[i].start;
+        DWORD len, size, got = 0, old;
+        HANDLE f;
+
+        _snprintf(path, sizeof(path), "%sSettings\\%s.xml", mods_dir, mod_xmls[i].name);
+        path[sizeof(path) - 1] = 0;
+        f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+        if (f == INVALID_HANDLE_VALUE)
+            continue;
+        if (mod_xmls[i].start + mod_xmls[i].range + 8 > nt->OptionalHeader.SizeOfImage ||
+            !(len = xml_length(at, mod_xmls[i].range, mod_xmls[i].lead)) ||
+            !xml_root_is((const char *)at, len, mod_xmls[i].root)) {
+            logm("mods: %s.xml skipped: this CoCMainWin32.exe is not the version the settings ranges are for", mod_xmls[i].name);
+            CloseHandle(f);
+            continue;
+        }
+        size = GetFileSize(f, NULL);
+        buf = size <= len ? (char *)malloc(len) : NULL;
+        if (buf && (!ReadFile(f, buf, size, &got, NULL) || got != size)) {
+            free(buf);
+            buf = NULL;
+        }
+        CloseHandle(f);
+        if (!buf) {
+            logm("mods: %s.xml skipped: %lu bytes, the game has room for %lu", mod_xmls[i].name, size, len);
+            continue;
+        }
+        if (!xml_root_is(buf, size, mod_xmls[i].root)) {
+            logm("mods: %s.xml skipped: it does not start with <%s>", mod_xmls[i].name, mod_xmls[i].root);
+            free(buf);
+            continue;
+        }
+        memset(buf + size, ' ', len - size);
+        if (VirtualProtect(at, len, PAGE_READWRITE, &old)) {
+            memcpy(at, buf, len);
+            VirtualProtect(at, len, old, &old);
+            logm("mods: %s.xml loaded (%lu of %lu bytes)", mod_xmls[i].name, size, len);
+        }
+        free(buf);
+    }
+}
+
+static void init_mods(void)
+{
+    char *slash;
+    DWORD a;
+
+    /* <game>\Engine\CoCMainWin32.exe -> <game>\mods\ */
+    GetModuleFileNameA(NULL, mods_dir, MAX_PATH - 8);
+    if (!(slash = strrchr(mods_dir, '\\')))
+        return;
+    *slash = 0;
+    if (!(slash = strrchr(mods_dir, '\\')))
+        return;
+    lstrcpyA(slash + 1, "mods\\");
+    a = GetFileAttributesA(mods_dir);
+    if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_DIRECTORY))
+        return;
+    mods_on = TRUE;
+    logm("mods: %s", mods_dir);
+    import_mod_xmls();
+    real_GetFileAttributesA = (GetFileAttributesA_t)patch_iat("KERNEL32.dll", "GetFileAttributesA", Hook_GetFileAttributesA);
+    real_CreateFileA = (CreateFileA_t)patch_iat("KERNEL32.dll", "CreateFileA", Hook_CreateFileA);
+    if (!real_CreateFileA)
+        logm("mods: CreateFileA not hooked, mod files are not used");
 }
 
 /* ---- entry --------------------------------------------------------------------------------- */
@@ -2107,7 +2320,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         load_settings();
         if (cfg.log)
             log_file = fopen(log_path, "w");
-        logm("CoCHD.asi 1.3.2 - %s", ini_path);
+        logm("CoCHD.asi 1.3.3 - %s", ini_path);
         SetProcessDPIAware();
         timeBeginPeriod(1);
         QueryPerformanceFrequency(&qpc_freq);
@@ -2117,6 +2330,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         if (!wait_timer)
             wait_timer = CreateWaitableTimerA(NULL, TRUE, NULL);
 
+        init_mods();
         choose_mode();
         patch_ui_quads();
         real_SHGetValueA = (SHGetValueA_t)patch_iat("SHLWAPI.dll", "SHGetValueA", Hook_SHGetValueA);
@@ -2143,10 +2357,10 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         }
         if (cfg.log || cfg.pad)
             real_DirectInput8Create = (DirectInput8Create_t)patch_iat("DINPUT8.dll", "DirectInput8Create", Hook_DirectInput8Create);
-        if (cfg.log) {
+        if (cfg.log)
             real_FMOD_System_Init = (FMOD_System_Init_t)patch_iat("fmodex.dll", "FMOD_System_Init", Hook_FMOD_System_Init);
+        if (cfg.log || mods_on)
             real_FMOD_CreateSound = (FMOD_CreateSound_t)patch_iat("fmodex.dll", "FMOD_System_CreateSound", Hook_FMOD_CreateSound);
-        }
         logm("hooks: SHGetValueA %p, Direct3DCreate9 %p, DirectInput8Create %p, XInput %p, GetTimeFormatA %p",
              (void *)real_SHGetValueA, (void *)real_Direct3DCreate9, (void *)real_DirectInput8Create, (void *)xinput_get,
              (void *)real_GetTimeFormatA);

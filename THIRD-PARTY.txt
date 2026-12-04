@@ -16,6 +16,16 @@ CoC DCotE HD Patch  (Engine\scripts\CoCHD.asi, Engine\CoCDCoTELauncher.exe, CoCH
   (HD-Patch-License.txt): free to use, share and change, not for commercial use; keep the credit.
   Made by BockwurstWilly using Claude
 
+DCoTE-mods mod packs  (ModPacks.cs and MiniJson.cs in the launcher and setup, ModPacks\*\modpack.json)
+  (c) 2026 Corey Willis - MIT License (DCoTE-mods-License.txt)
+  the mod pack format, the built-in packs (All Weapons, God Mode, ...) and the Mods tab's logic
+  https://github.com/coreydwillis/DCoTE-mods
+
+DCoTEHook  (the idea and layout of the mods folder, and the addresses of the settings XMLs in
+CoCMainWin32.exe, used by CoCHD.asi; no code copied)
+  (c) 2021 sucklead - MIT License (DCoTEHook-License.txt)
+  https://github.com/sucklead/DCoTEHook
+
 Not included, used from the GOG installation: the game files and the main menu artwork the
 launcher shows (decoded at runtime from MainMenu\ENGAGINGSCREENS).
 
