@@ -31,6 +31,15 @@ dcotemod.exe  (_HDPatch\DCoTE-mods\: dcotemod.exe, functiontable.csv, fixtable.c
   and the .NET runtime and Roslyn (Microsoft.CodeAnalysis)
     (c) .NET Foundation and Contributors - MIT License (dotnet-License.txt)
     https://github.com/dotnet/runtime, https://github.com/dotnet/roslyn
+  and audio libraries for its sound converter
+    NAudio (c) Mark Heath - MIT License (NAudio-License.txt)
+    https://github.com/naudio/NAudio
+    NVorbis (c) Andrew Ward - MIT License (NVorbis-License.txt)
+    https://github.com/NVorbis/NVorbis
+    OggVorbisEncoder (c) Steve Lillis - MIT License (OggVorbisEncoder-License.txt)
+    https://github.com/SteveLillis/.NET-Ogg-Vorbis-Encoder
+    a C# port of libvorbis (c) Xiph.Org Foundation - BSD 3-Clause License (libvorbis-License.txt)
+    https://xiph.org/vorbis/
 
 DCoTEHook  (the idea and layout of the mods folder, and the addresses of the settings XMLs in
 CoCMainWin32.exe, used by CoCHD.asi; no code copied)
