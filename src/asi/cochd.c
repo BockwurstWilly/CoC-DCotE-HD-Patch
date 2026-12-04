@@ -2363,6 +2363,82 @@ static void init_mods(void)
         logm("mods: a D3DX texture loader was not hooked, menu pictures in mods are not used");
 }
 
+/* ---- script trace and crash report (only with [Debug] Log=1) ------------------------------------
+ * The game's scripts start with Print("<name>.hfs"); the game sends its debug text to OutputDebugStringA.
+ * Keep the last lines, log them, and when the game crashes, write the crash address and those lines,
+ * so a crash can be traced to the script that was running. */
+
+#define TRACE_LINES 48
+static char trace_ring[TRACE_LINES][160];
+static volatile LONG trace_next, trace_logged;
+static CRITICAL_SECTION trace_lock;
+typedef void (WINAPI *OutputDebugStringA_t)(LPCSTR);
+typedef LPTOP_LEVEL_EXCEPTION_FILTER (WINAPI *SetUnhandledExceptionFilter_t)(LPTOP_LEVEL_EXCEPTION_FILTER);
+static OutputDebugStringA_t real_OutputDebugStringA;
+static SetUnhandledExceptionFilter_t real_SetUnhandledExceptionFilter;
+static LPTOP_LEVEL_EXCEPTION_FILTER game_filter;
+
+static void WINAPI Hook_OutputDebugStringA(LPCSTR s)
+{
+    if (s && s[0]) {
+        size_t n;
+        char *d;
+        EnterCriticalSection(&trace_lock);
+        d = trace_ring[trace_next++ % TRACE_LINES];
+        lstrcpynA(d, s, sizeof(trace_ring[0]));
+        for (n = lstrlenA(d); n > 0 && (d[n - 1] == '\n' || d[n - 1] == '\r'); n--)
+            d[n - 1] = 0;
+        if (InterlockedIncrement(&trace_logged) <= 20000)
+            logm("debug: %s", d);
+        LeaveCriticalSection(&trace_lock);
+    }
+    if (real_OutputDebugStringA)
+        real_OutputDebugStringA(s);
+}
+
+static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
+{
+    static volatile LONG once;
+    if (InterlockedIncrement(&once) == 1 && ep && ep->ExceptionRecord) {
+        EXCEPTION_RECORD *r = ep->ExceptionRecord;
+        HMODULE m = NULL;
+        char mod[MAX_PATH] = "?";
+        LONG i, first;
+        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)r->ExceptionAddress, &m);
+        if (m)
+            GetModuleFileNameA(m, mod, sizeof(mod));
+        logm("CRASH: exception %08lX at %p (%s+%lX)", r->ExceptionCode, r->ExceptionAddress,
+             strrchr(mod, '\\') ? strrchr(mod, '\\') + 1 : mod, m ? (unsigned long)((char *)r->ExceptionAddress - (char *)m) : 0UL);
+        if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r->NumberParameters >= 2)
+            logm("CRASH: %s address %p", r->ExceptionInformation[0] ? "writing" : "reading", (void *)r->ExceptionInformation[1]);
+        logm("CRASH: last debug lines, oldest first:");
+        first = trace_next > TRACE_LINES ? trace_next - TRACE_LINES : 0;
+        for (i = first; i < trace_next; i++)
+            logm("  %s", trace_ring[i % TRACE_LINES]);
+    }
+    return game_filter ? game_filter(ep) : EXCEPTION_CONTINUE_SEARCH;
+}
+
+/* the game may set its own filter: keep ours first and call theirs after */
+static LPTOP_LEVEL_EXCEPTION_FILTER WINAPI Hook_SetUnhandledExceptionFilter(LPTOP_LEVEL_EXCEPTION_FILTER f)
+{
+    LPTOP_LEVEL_EXCEPTION_FILTER prev = game_filter;
+    if (f != crash_filter)
+        game_filter = f;
+    return prev;
+}
+
+static void init_trace(void)
+{
+    InitializeCriticalSection(&trace_lock);
+    real_OutputDebugStringA = (OutputDebugStringA_t)patch_iat("KERNEL32.dll", "OutputDebugStringA", Hook_OutputDebugStringA);
+    SetUnhandledExceptionFilter(crash_filter);
+    real_SetUnhandledExceptionFilter = (SetUnhandledExceptionFilter_t)patch_iat("KERNEL32.dll", "SetUnhandledExceptionFilter",
+                                                                                Hook_SetUnhandledExceptionFilter);
+    logm("trace: debug text %s, crash report on", real_OutputDebugStringA ? "logged" : "not hooked");
+}
+
 /* ---- entry --------------------------------------------------------------------------------- */
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
@@ -2399,6 +2475,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         if (cfg.save_time_24h)
             real_GetTimeFormatA = (GetTimeFormatA_t)patch_iat("KERNEL32.dll", "GetTimeFormatA", Hook_GetTimeFormatA);
         if (cfg.log) {
+            init_trace();
             real_RemoveDirectoryA = (PathOp_t)patch_iat("KERNEL32.dll", "RemoveDirectoryA", Hook_RemoveDirectoryA);
             real_DeleteFileA = (PathOp_t)patch_iat("KERNEL32.dll", "DeleteFileA", Hook_DeleteFileA);
             real_CreateDirectoryA = (CreateDirectoryA_t)patch_iat("KERNEL32.dll", "CreateDirectoryA", Hook_CreateDirectoryA);
