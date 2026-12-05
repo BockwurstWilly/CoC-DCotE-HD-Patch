@@ -202,7 +202,7 @@ namespace CoCHD
             { "mods_changes", new[] { "Änderungen:", "Changes:" } },
             { "mods_madewith", new[] { "Erstellt mit {0}, {1}", "Made with {0}, {1}" } },
             { "mods_newgame", new[] { "Wirkt erst in einem neuen Spiel.", "Takes effect in a new game." } },
-            { "mods_needtool", new[] { "Ändert Level-Skripte: dafür wird dcotemod.exe gebraucht (nicht gefunden). Installiere den HD Patch neu.", "Changes level scripts: this needs dcotemod.exe, which was not found. Reinstall the HD Patch." } },
+            { "mods_needtool", new[] { "Ändert Level-Skripte, Objekte oder Texte: dafür wird dcotemod.exe gebraucht (nicht gefunden). Installiere den HD Patch neu.", "Changes level scripts, props or text: this needs dcotemod.exe, which was not found. Reinstall the HD Patch." } },
             { "st_mods", new[] { "Mods werden angewandt …", "Applying mods…" } },
             { "err_mods", new[] { "Nicht alle Mods konnten angewandt werden:\n\n{0}\n\nTrotzdem spielen?", "Not all mods could be applied:\n\n{0}\n\nPlay anyway?" } },
             { "st_problem", new[] { "Spielversion wird nicht vollständig unterstützt – siehe Info.", "Game version not fully supported - see About." } },

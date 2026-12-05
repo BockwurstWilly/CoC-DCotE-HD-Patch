@@ -182,7 +182,7 @@ namespace CoCHD
             bool warn = false;
             if (pack.NewGame)
                 lines.Add(T.Get("mods_newgame"));
-            if (pack.HasScripts && ModTool() == null)
+            if (pack.NeedsTool && ModTool() == null)
             {
                 lines.Add(T.Get("mods_needtool"));
                 warn = true;
@@ -264,7 +264,7 @@ namespace CoCHD
                 Cursor = Cursors.WaitCursor;
                 SetStatus(T.Get("st_mods"), Theme.TextDim);
                 Application.DoEvents();
-                string tool = lib.EnabledPacks().Any(p => p.HasScripts) ? ModTool() : null;
+                string tool = lib.EnabledPacks().Any(p => p.NeedsTool) ? ModTool() : null;
                 if (tool != null)
                     errors.AddRange(RunModTool(tool));
                 else

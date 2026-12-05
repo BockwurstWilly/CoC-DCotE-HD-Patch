@@ -10,6 +10,8 @@
 //   <game>\mods\ModPacks\modpacks.json       which packs are on, and their order (later packs win)
 //   <game>\mods\.modpacks.txt           the files Apply wrote, so Clear removes only those
 //   <game>\ModPacks\                    where packs were kept before; moved into mods\ModPacks when read
+// Format 2 adds new scripts ("new": true), moved props ("levels") and changed text ("text"); a pack that uses none of
+// them is still written as format 1, so older launchers read it.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -101,7 +103,21 @@ namespace DCoTEMods.Packs
     public sealed class ScriptPatch
     {
         public string File;
+        /// <summary>A script the game doesn't have (made in the Mod Studio): its whole text is one append edit, and
+        /// it goes into the bundle of the level whose scripts share its folder.</summary>
+        public bool New;
         public List<TextEdit> Edits = new List<TextEdit>();
+    }
+
+    /// <summary>Builds the level archives (Resources\Xbox\LEVEL.xbd, and what moved pieces and rooms need) with
+    /// moved props and changed text. dcotemod.exe does it; the launcher runs dcotemod.exe instead.</summary>
+    public interface ILevelBuilder
+    {
+        /// <summary>moves: level -> prop id -> [x, y, z, turn(, scale(, tilt, roll))] in game units and degrees,
+        /// as dcotemod model moves --json gives them; text: line id -> text. Writes the changed archives under
+        /// outDir at their paths in the game folder and returns those paths, relative to outDir.</summary>
+        IList<string> BuildLevels(IDictionary<string, IDictionary<string, double[]>> moves, IDictionary<int, string> text,
+                                  string outDir, Action<string> log);
     }
 
     /// <summary>One value in one of the game's settings XMLs (path below the root element; [n] picks the n-th of a name, from 1).</summary>
@@ -115,7 +131,7 @@ namespace DCoTEMods.Packs
     public sealed class ModPack
     {
         public const string FileName = "modpack.json";
-        public const int Format = 1;
+        public const int Format = 2;
 
         public string Id, Name, Version, Author, Description, Folder;
         /// <summary>Credits: whose work the mod uses or builds on, written by the mod's author.</summary>
@@ -129,6 +145,10 @@ namespace DCoTEMods.Packs
         public List<string> Tags = new List<string>();
         public List<ScriptPatch> Scripts = new List<ScriptPatch>();
         public List<SettingEdit> Settings = new List<SettingEdit>();
+        /// <summary>Moved props: level -> prop id -> [x, y, z, turn(, scale(, tilt, roll))] (dcotemod model move).</summary>
+        public Dictionary<string, Dictionary<string, double[]>> Levels = new Dictionary<string, Dictionary<string, double[]>>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Changed on-screen text: line id -> text (dcotemod text set).</summary>
+        public Dictionary<int, string> Text = new Dictionary<int, string>();
 
         public string FilesDir { get { return System.IO.Path.Combine(Folder, "files"); } }
 
@@ -162,7 +182,7 @@ namespace DCoTEMods.Packs
             {
                 var d = so as Dictionary<string, object>;
                 if (d == null) continue;
-                var sp = new ScriptPatch { File = NormalizeScript(MiniJson.Str(d, "file", "")) };
+                var sp = new ScriptPatch { File = NormalizeScript(MiniJson.Str(d, "file", "")), New = MiniJson.Bool(d, "new") };
                 if (sp.File.Length == 0)
                     throw new ModPackException(file + ": a script entry has no \"file\"");
                 foreach (object eo in MiniJson.List(d, "edits"))
@@ -176,6 +196,31 @@ namespace DCoTEMods.Packs
                 }
                 p.Scripts.Add(sp);
             }
+            var levels = o.ContainsKey("levels") ? o["levels"] as Dictionary<string, object> : null;
+            if (levels != null)
+                foreach (var lv in levels)
+                {
+                    var props = lv.Value as Dictionary<string, object>;
+                    if (props == null) continue;
+                    var m = new Dictionary<string, double[]>(StringComparer.Ordinal);
+                    foreach (var kv in props)
+                    {
+                        var a = kv.Value as List<object>;
+                        if (a == null || a.Count < 4 || a.Count > 7 || a.Count == 6 || !a.All(v => v is double))
+                            throw new ModPackException(file + ": " + lv.Key + " " + kv.Key + ": a move is 4, 5 or 7 numbers");
+                        m[kv.Key] = a.Select(v => (double)v).ToArray();
+                    }
+                    if (m.Count > 0) p.Levels[lv.Key.ToUpperInvariant()] = m;
+                }
+            var text = o.ContainsKey("text") ? o["text"] as Dictionary<string, object> : null;
+            if (text != null)
+                foreach (var kv in text)
+                {
+                    int id;
+                    if (!int.TryParse(kv.Key, out id) || kv.Value == null)
+                        throw new ModPackException(file + ": text \"" + kv.Key + "\" is not a line id with its text");
+                    p.Text[id] = kv.Value.ToString();
+                }
             foreach (object xo in MiniJson.List(o, "settings"))
             {
                 var d = xo as Dictionary<string, object>;
@@ -198,7 +243,7 @@ namespace DCoTEMods.Packs
         public void Save()
         {
             var o = new Dictionary<string, object>();
-            o["format"] = (double)Format;
+            o["format"] = (double)(HasLevels || HasText || Scripts.Any(x => x.New) ? Format : 1);
             o["id"] = Id;
             o["name"] = Name;
             o["version"] = Version;
@@ -215,6 +260,7 @@ namespace DCoTEMods.Packs
             {
                 var so = new Dictionary<string, object>();
                 so["file"] = s.File;
+                if (s.New) so["new"] = true;
                 so["edits"] = s.Edits.Select(e => (object)e.ToJson()).ToList();
                 scripts.Add(so);
             }
@@ -230,6 +276,24 @@ namespace DCoTEMods.Packs
                 settings.Add(so);
             }
             if (settings.Count > 0) o["settings"] = settings;
+            if (HasLevels)
+            {
+                var lv = new Dictionary<string, object>();
+                foreach (var l in Levels.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
+                {
+                    var m = new Dictionary<string, object>();
+                    foreach (var kv in l.Value.OrderBy(k => k.Key, StringComparer.Ordinal))
+                        m[kv.Key] = kv.Value.Select(v => (object)v).ToList();
+                    lv[l.Key] = m;
+                }
+                o["levels"] = lv;
+            }
+            if (HasText)
+            {
+                var t = new Dictionary<string, object>();
+                foreach (var kv in Text.OrderBy(k => k.Key)) t[kv.Key.ToString()] = kv.Value;
+                o["text"] = t;
+            }
             Directory.CreateDirectory(Folder);
             File.WriteAllText(System.IO.Path.Combine(Folder, FileName), MiniJson.Write(o), new UTF8Encoding(false));
         }
@@ -246,6 +310,10 @@ namespace DCoTEMods.Packs
         }
 
         public bool HasScripts { get { return Scripts.Count > 0; } }
+        public bool HasLevels { get { return Levels.Count > 0; } }
+        public bool HasText { get { return Text.Count > 0; } }
+        /// <summary>Applying it needs dcotemod.exe: it edits or adds scripts, moves props or changes text.</summary>
+        public bool NeedsTool { get { return HasScripts || HasLevels || HasText; } }
 
         public static string NormalizeScript(string rel)
         {
@@ -549,6 +617,7 @@ namespace DCoTEMods.Packs
                 scriptPacks.Clear();
             }
             var originals = new Dictionary<string, IDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // new scripts, from any pack
             foreach (var p in scriptPacks)
             {
                 var snapshot = Copy(changed);
@@ -559,6 +628,13 @@ namespace DCoTEMods.Packs
                         IDictionary<string, string> trees;
                         if (!originals.TryGetValue(sp.File, out trees))
                             originals[sp.File] = trees = builder.Sources(sp.File);
+                        if (sp.New)
+                        {
+                            if (trees.Count > 0 && !added.Contains(sp.File))
+                                throw new ModPackException("adds " + sp.File + ", which the game already has");
+                            originals[sp.File] = trees = new Dictionary<string, string> { { "", "" } };   // added by a pack
+                            added.Add(sp.File);
+                        }
                         if (trees.Count == 0)
                             throw new ModPackException("no level script " + sp.File);
                         foreach (var t in trees)
@@ -567,7 +643,7 @@ namespace DCoTEMods.Packs
                             if (!changed.TryGetValue(t.Key, out inTree))
                                 changed[t.Key] = inTree = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                             string text;
-                            if (!inTree.TryGetValue(sp.File, out text)) text = t.Value;
+                            if (sp.New || !inTree.TryGetValue(sp.File, out text)) text = t.Value;   // a later pack's new script replaces
                             try
                             {
                                 foreach (var e in sp.Edits) text = e.Apply(text);
@@ -608,6 +684,51 @@ namespace DCoTEMods.Packs
                 {
                     foreach (var p in scriptPacks)
                         Fail(r, p, "building the level scripts failed: " + ex.Message);
+                }
+                finally
+                {
+                    if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+                }
+            }
+
+            // 4. moved props and changed text, in pack order (a later pack's move of the same prop or line wins)
+            var levelPacks = EnabledPacks().Where(p => p.HasLevels || p.HasText).ToList();
+            var levelBuilder = builder as ILevelBuilder;
+            if (levelPacks.Count > 0 && levelBuilder == null)
+            {
+                foreach (var p in levelPacks)
+                    Fail(r, p, "it moves props or changes text, which needs dcotemod.exe (DCoTE-mods) to rebuild the levels");
+                levelPacks.Clear();
+            }
+            if (levelPacks.Count > 0)
+            {
+                var moves = new Dictionary<string, IDictionary<string, double[]>>(StringComparer.OrdinalIgnoreCase);
+                var text = new Dictionary<int, string>();
+                foreach (var p in levelPacks)
+                {
+                    foreach (var l in p.Levels)
+                    {
+                        IDictionary<string, double[]> m;
+                        if (!moves.TryGetValue(l.Key, out m)) moves[l.Key] = m = new Dictionary<string, double[]>(StringComparer.Ordinal);
+                        foreach (var kv in l.Value) m[kv.Key] = kv.Value;
+                    }
+                    foreach (var kv in p.Text) text[kv.Key] = kv.Value;
+                }
+                string tmp = Path.Combine(CacheDir, "levels-out");
+                if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+                try
+                {
+                    foreach (string rel in levelBuilder.BuildLevels(moves, text, tmp, log))
+                    {
+                        if (copies.Remove(rel))
+                            r.Warnings.Add(rel + " from a pack's files is replaced by the moved props and text");
+                        Write(Path.Combine(Overlay, rel), File.ReadAllBytes(Path.Combine(tmp, rel)), r, written, rel);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    foreach (var p in levelPacks)
+                        Fail(r, p, "building the levels failed: " + ex.Message);
                 }
                 finally
                 {
