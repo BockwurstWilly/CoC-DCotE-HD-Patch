@@ -3,1015 +3,1129 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace CoCHD
 {
-    class LauncherForm : Form
+    /// <summary>One settings line. Values live in PatchSettings / GameOptions, so the Start page and the detail pages share them.</summary>
+    sealed class Row
     {
+        public string Label;
+        public RowKind Kind;
+        public Func<string> Value;
+        public Func<bool> IsOn;
+        public Action<int> Change;
+        public Action Activate;
+    }
+
+    sealed class Page
+    {
+        public string Title, Name;
+        public Color C0, C1, C2;               // blade colour: centre, middle, rim
+        public readonly List<Row> Rows = new List<Row>();
+        public string Side;                    // "start" | "info" | null
+        public Func<string> Note;              // small text above the footer
+        public int Scroll;
+    }
+
+    /// <summary>
+    /// HD launcher in the "blades" style (same building block as Martian Gothic HD): every page is a curved blade,
+    /// the others are stacked as silver strips with a tab at the window edges, LB/RB slide them. Everything is drawn
+    /// here (no child controls). Colours: sepia and sea green (Innsmouth, 1922), one shade per page, Info the calmest;
+    /// behind the blades a pale picture from the player's own game.
+    /// </summary>
+    sealed class LauncherForm : Form
+    {
+        // Layout (unscaled, 16:9)
+        const int W = 1024, H = 576, S = 36, C = 11, TB = 11, TabTop = 80, TabBot = 400;
+        const int HeadH = 72, FootH = 74, RowsTop = 92, RowH = 40, RowGap = 6, SideGap = 20, SideRows = 420;
+        readonly BladeCanvas canvas = new BladeCanvas
+        {
+            W = W, H = H, S = S, C = C, TB = TB, TabTop = TabTop, TabBot = TabBot, HeadH = HeadH, FootH = FootH,
+            Logo2b = "HD EDITION  ·  v" + Version.Text,
+        };
+
         readonly string dir;
         readonly PatchSettings s;
-        readonly GameCheck check;
-        Bitmap banner;
-
-        readonly GlassPanel content = new GlassPanel();
-        readonly List<RetroButton> navButtons = new List<RetroButton>();
-        readonly List<Control> pages = new List<Control>();
-        readonly Label status = Theme.Label("", Theme.Small, Theme.TextDim);
-        readonly Timer statusTimer = new Timer { Interval = 4000 };
-        readonly Panel bottom = new Panel();
-        readonly Panel padHints = new Panel();
-        readonly List<GlyphIcon> glyphs = new List<GlyphIcon>();
-        readonly Pads pads = new Pads();
-        readonly Timer padTimer = new Timer { Interval = 50 };
-        PadState lastPad;
-        int page;
-        bool snapshot;
-
-        // graphics
-        RetroCombo cbResolution, cbMode, cbMsaa, cbAniso;
-        CheckBox chkVSync, chkStretch, chkGrain;
-        // sound
-        CheckBox chkSubtitles;
-        // mouse & keyboard
         readonly GameOptions options = GameOptions.Load();
-        CheckBox chkModernMouse, chkInvert;
-        RetroSlider slSens;
-        Label lblSens;
-        DataGridView grid;
-        // controller
-        CheckBox chkPad, chkPadInvert;
-        RetroSlider slPadLook;
-        Label lblPadLook, lblPadStatus;
-        // game
-        RetroCombo cbLanguage;
-        CheckBox chkSkipIntro;
+        readonly GameCheck check;
+        readonly Pads pads = new Pads();
+        readonly MenuSounds sounds = new MenuSounds();
+        readonly System.Windows.Forms.Timer padTimer = new System.Windows.Forms.Timer { Interval = 50 };
+        readonly System.Windows.Forms.Timer animTimer = new System.Windows.Forms.Timer { Interval = 15 };
+        readonly ToolTip tip = new ToolTip { InitialDelay = 300, ReshowDelay = 100 };
+        readonly List<Page> pages = new List<Page>();
+        readonly string uninstSetup;
+        Image labsLogo;
+        float scale = 1f;          // window DPI / 96
+        float renderScale = 1f;    // scale of the surface currently drawn on (window or /snapshot bitmap)
+
+        int cur, focus;
+        float[] edgeX;
+        PadKind activePadKind = PadKind.None;
+        bool snapshotMode;
+        string statusMessage;
+        DateTime statusUntil = DateTime.MinValue;
+        ushort prevButtons;
+        int prevAxisY, prevAxisX;
+        DateTime nextRepeat = DateTime.MinValue;
+
+        UpdateInfo pendingUpdate;
+        string updateText;
+        bool updateBusy, updateChecked;
+
+        // key binding: the action waiting for a key, and when Del went down (held 1 s = clear)
+        GameAction capturing;
+        DateTime delDown = DateTime.MinValue;
+
+        sealed class Hit { public RectangleF R; public Action OnClick; public Action<MouseEventArgs> OnPoint; public string Tip; public bool Hand = true; }
+        readonly List<Hit> hits = new List<Hit>();
+        string shownTip;
 
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+        /// <summary>Test switch /nobackdrop: without the pale picture from the game (to compare).</summary>
+        public static bool NoBackdrop;
 
         public LauncherForm(string dir)
         {
             this.dir = dir;
             check = Game.Check(dir);
             s = PatchSettings.Load(dir);
-            banner = Banner.Load(dir);
+            sounds.Enabled = s.Sounds;
+            uninstSetup = Path.Combine(dir, Game.PatchDir, "CoCHD_Setup.exe");
+            updateText = s.UpdateCheck ? T.Get("i_upd_checking") : T.Get("btn_check_upd");
+            if (!NoBackdrop) canvas.Backdrop = GameArt.Backdrop(dir, H);
 
-            Text = "Call of Cthulhu: Dark Corners of the Earth - HD Launcher";
-            // own gel title bar: no Windows frame (minimize / close / move are handled below)
-            FormBorderStyle = FormBorderStyle.None;
+            Text = T.Get("title");
+            FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Theme.Back;
-            ForeColor = Theme.Text;
-            Font = Theme.Body;
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(W, H);
-            DoubleBuffered = true;
-            try { Icon = Icon.ExtractAssociatedIcon(Path.Combine(dir, Game.Exe)); } catch (Exception) { }
+            BackColor = BladeCanvas.BgSilver;
+            KeyPreview = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
 
-            BuildLayout();
-            LoadValues();
-            ShowPage(0);
-            UpdateStatus();
-            Theme.ScaleToDpi(this);
-            padTimer.Tick += (o, e) => PollPad();
-            padTimer.Start();
-        }
+            scale = BladeDpi.WindowDpi(this) / 96f;
+            ClientSize = new Size((int)Math.Round(W * scale), (int)Math.Round(H * scale));
 
-        // ---- window frame ------------------------------------------------------------------------
-
-        [DllImport("user32.dll")] static extern bool ReleaseCapture();
-        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
-        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.Style |= 0x00020000 | 0x00080000;    // WS_MINIMIZEBOX | WS_SYSMENU: taskbar click minimizes, Alt+Space menu
-                cp.ClassStyle |= 0x00020000;            // CS_DROPSHADOW
-                return cp;
-            }
-        }
-
-        protected override void OnHandleCreated(EventArgs e)
-        {
-            base.OnHandleCreated(e);
+            var appIcon = BladeDpi.AppIcon(Path.Combine(dir, Game.PatchDir, IconArt.IconFile));
+            if (appIcon != null) Icon = appIcon;
             try
             {
-                // Windows 11: rounded corners and a brass hairline around the borderless window (ignored elsewhere)
-                int round = 2;
-                DwmSetWindowAttribute(Handle, 33, ref round, 4);
-                int brass = 0x58 << 16 | 0x96 << 8 | 0xBA;    // COLORREF 0x00BBGGRR
-                DwmSetWindowAttribute(Handle, 34, ref brass, 4);
+                var st = typeof(LauncherForm).Assembly.GetManifestResourceStream("labs.png");
+                if (st != null) labsLogo = Image.FromStream(st);
             }
             catch (Exception) { }
+
+            BuildPages();
+            edgeX = new float[pages.Count];
+            for (int i = 0; i < pages.Count; i++) edgeX[i] = TargetEdge(i);
+
+            padTimer.Tick += OnPadTick;
+            padTimer.Start();
+            animTimer.Tick += OnAnimTick;
+            Shown += (o, e) => MaybeAutoCheckUpdate();
         }
 
-        void DragWindow(object sender, MouseEventArgs e)
+        // ------------------------------------------------------------------ DPI
+
+        protected override void OnLoad(EventArgs e)
         {
-            if (e.Button != MouseButtons.Left)
+            base.OnLoad(e);
+            CenterToScreen();
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            float sc = BladeDpi.HandleDpiChanged(this, ref m);
+            if (sc > 0)
+            {
+                scale = sc;
+                DropSlideCache();
+                ClientSize = new Size((int)Math.Round(W * scale), (int)Math.Round(H * scale));
+                Invalidate();
                 return;
-            ReleaseCapture();
-            SendMessage(Handle, 0xA1 /* WM_NCLBUTTONDOWN */, (IntPtr)2 /* HTCAPTION */, IntPtr.Zero);
-        }
-
-        // ---- layout ------------------------------------------------------------------------------
-
-        const int W = 880, H = 752, TitleH = 28, BannerH = 150, BottomH = 68;
-        const int NavX = 12, NavW = 176, GlassY = 12;
-        const int RowX = 12, RowH = 36, ValueX = 236, FieldW = 300;
-        int RowW { get { return content.Width - 2 * RowX; } }
-
-        void BuildLayout()
-        {
-            var title = new Panel { Bounds = new Rectangle(0, 0, W, TitleH) };
-            title.Paint += PaintTitle;
-            title.MouseDown += DragWindow;
-            Controls.Add(title);
-            var close = new TitleDot { Colors = Theme.GelRed, Symbol = "x", Bounds = new Rectangle(W - 30, 5, 18, 18) };
-            close.Click += (o, e) => Close();
-            var min = new TitleDot { Colors = Theme.GelYellow, Symbol = "-", Bounds = new Rectangle(W - 54, 5, 18, 18) };
-            min.Click += (o, e) => WindowState = FormWindowState.Minimized;
-            title.Controls.AddRange(new Control[] { close, min });
-
-            var head = new Panel { Bounds = new Rectangle(0, TitleH, W, BannerH) };
-            head.Paint += PaintBanner;
-            head.MouseDown += DragWindow;
-            Controls.Add(head);
-
-            int mainY = TitleH + BannerH, mainH = H - mainY - BottomH;
-            var main = new DoubleBufferedPanel { Bounds = new Rectangle(0, mainY, W, mainH) };
-            main.Paint += PaintDeep;
-            Controls.Add(main);
-
-            var nav = new GlassPanel { Bounds = new Rectangle(NavX, GlassY, NavW, mainH - 2 * GlassY) };
-            main.Controls.Add(nav);
-            string[] names = { T.Get("nav_gfx"), T.Get("nav_audio"), T.Get("nav_mouse"), T.Get("nav_pad"), T.Get("nav_game"), T.Get("nav_info") };
-            for (int i = 0; i < names.Length; i++)
-            {
-                int index = i;
-                var b = new RetroButton { Text = names[i], Font = Theme.Ui(11f) };
-                b.Bounds = new Rectangle(12, 16 + i * 44, NavW - 24, 36);
-                b.Click += (o, e) => ShowPage(index);
-                nav.Controls.Add(b);
-                navButtons.Add(b);
             }
-            var motto = Theme.Label(T.Get("motto"), Theme.Display(9f, FontStyle.Italic), Theme.TextDim);
-            motto.MaximumSize = new Size(NavW - 28, 0);
-            motto.Location = new Point(16, nav.Height - 58);
-            nav.Controls.Add(motto);
+            base.WndProc(ref m);
+        }
 
-            content.Bounds = new Rectangle(NavX + NavW + 8, GlassY, W - (NavX + NavW + 8) - 12, mainH - 2 * GlassY);
-            content.Extra = PaintBubbles;
-            main.Controls.Add(content);
+        // ------------------------------------------------------------------ pages
 
-            pages.Add(BuildGraphicsPage());
-            pages.Add(BuildAudioPage());
-            pages.Add(BuildMousePage());
-            pages.Add(BuildPadPage());
-            pages.Add(BuildGamePage());
-            pages.Add(BuildInfoPage());
-            foreach (var p in pages)
+        Row Toggle(string key, Func<bool> get, Action<bool> set)
+        {
+            return new Row
             {
-                p.Bounds = content.ClientRectangle;
-                p.Visible = false;
-                content.Controls.Add(p);
-            }
-
-            bottom.Bounds = new Rectangle(0, H - BottomH, W, BottomH);
-            bottom.Paint += PaintBottom;
-            Controls.Add(bottom);
-            status.AutoSize = false;
-            status.AutoEllipsis = true;
-            // both end left of the Schließen button: a transparent panel over a button would wipe out part of it
-            status.Bounds = new Rectangle(18, 12, 418, 20);
-            bottom.Controls.Add(status);
-            statusTimer.Tick += (o, e) => ShowWarning();
-            bottom.Controls.Add(Theme.CreditsLabel(new Point(18, 42)));
-            BuildPadHints();
-
-            var play = Theme.Button(T.Get("btn_play"), true);
-            play.Bounds = new Rectangle(W - 178, 13, 162, 42);
-            play.Click += (o, e) => Play();
-            var apply = new RetroButton { Text = T.Get("btn_apply") };
-            apply.Bounds = new Rectangle(W - 306, 17, 120, 34);
-            apply.Click += (o, e) => { if (SaveAll()) SetStatus(T.Get("st_saved"), Theme.Good); };
-            var closeButton = new RetroButton { Text = T.Get("btn_close") };
-            closeButton.Bounds = new Rectangle(W - 434, 17, 120, 34);
-            closeButton.Click += (o, e) => Close();
-            bottom.Controls.AddRange(new Control[] { play, apply, closeButton });
-        }
-
-        void PaintTitle(object sender, PaintEventArgs e)
-        {
-            var p = (Panel)sender;
-            var g = e.Graphics;
-            using (var path = new GraphicsPath())
-            {
-                path.AddRectangle(new RectangleF(-2, -2, p.Width + 4, p.Height + 1));
-                Theme.FillGel(g, path, Theme.GelTitle, Theme.Glow);
-            }
-            using (var b = new SolidBrush(Theme.Glow))
-                g.FillRectangle(b, 0, p.Height - Math.Max(1, Theme.S(1)), p.Width, Math.Max(1, Theme.S(1)));
-            int x = Theme.S(10);
-            if (Icon != null)
-            {
-                int sz = Theme.S(16);
-                using (var ic = new Icon(Icon, sz, sz))
-                    g.DrawIcon(ic, new Rectangle(x, (p.Height - sz) / 2, sz, sz));
-                x += sz + Theme.S(8);
-            }
-            Theme.GelText(g, Text, Theme.Bold, new Rectangle(x, 0, p.Width - x - Theme.S(70), p.Height), Color.FromArgb(238, 248, 243), Color.FromArgb(0, 30, 22), -1, TextFormatFlags.Left);
-        }
-
-        void PaintBanner(object sender, PaintEventArgs e)
-        {
-            Banner.Paint(e.Graphics, ((Panel)sender).ClientRectangle, banner, "HD LAUNCHER  ·  v" + Version.Text);
-        }
-
-        // the sea behind the glass: dark green, light falling in from above in slanted rays
-        void PaintDeep(object sender, PaintEventArgs e)
-        {
-            var p = (Control)sender;
-            var g = e.Graphics;
-            using (var b = new LinearGradientBrush(p.ClientRectangle, Theme.Hex(0x0c2722), Theme.Hex(0x04110f), LinearGradientMode.Vertical))
-                g.FillRectangle(b, p.ClientRectangle);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var ray = new SolidBrush(Color.FromArgb(9, 140, 255, 210)))
-            {
-                foreach (var x0 in new[] { 0.30f, 0.46f, 0.70f, 0.86f })
-                {
-                    float x = p.Width * x0, w = Theme.S(46), dx = p.Height * 0.18f;
-                    g.FillPolygon(ray, new[] { new PointF(x, 0), new PointF(x + w, 0), new PointF(x + w - dx, p.Height), new PointF(x - dx * 1.4f, p.Height) });
-                }
-            }
-        }
-
-        // a few air bubbles rising at the right edge of the page glass
-        static readonly float[][] BubbleSpots =
-        {
-            new[] { 0.94f, 0.12f, 6f }, new[] { 0.90f, 0.27f, 4f }, new[] { 0.96f, 0.40f, 9f }, new[] { 0.92f, 0.55f, 3.5f },
-            new[] { 0.88f, 0.70f, 11f }, new[] { 0.84f, 0.93f, 4f }, new[] { 0.97f, 0.95f, 13f },
-        };
-
-        void PaintBubbles(Graphics g, GlassPanel p)
-        {
-            foreach (var b in BubbleSpots)
-                Theme.Bubble(g, p.Width * b[0], p.Height * b[1], Theme.S(b[2]));
-        }
-
-        void PaintBottom(object sender, PaintEventArgs e)
-        {
-            var p = (Panel)sender;
-            var g = e.Graphics;
-            using (var b = new LinearGradientBrush(p.ClientRectangle, Theme.Hex(0x123a31), Theme.Hex(0x071a16), LinearGradientMode.Vertical))
-                g.FillRectangle(b, p.ClientRectangle);
-            using (var b = new SolidBrush(Theme.Glow))
-                g.FillRectangle(b, 0, 0, p.Width, Math.Max(1, Theme.S(1)));
-            using (var pen = new Pen(Color.FromArgb(26, 255, 255, 255)))
-                g.DrawLine(pen, 0, Math.Max(1, Theme.S(1)), p.Width, Math.Max(1, Theme.S(1)));
-        }
-
-        // controller hints at the bottom left, only while a pad is connected: [LB][RB] Seite · [A] Wählen · ...
-        void BuildPadHints()
-        {
-            padHints.Bounds = new Rectangle(18, 10, 418, 24);
-            padHints.BackColor = Color.Transparent;
-            padHints.Visible = false;
-            var items = new[]
-            {
-                new[] { "lb", "rb" }, new[] { T.Get("hint_page") },
-                new[] { "a" }, new[] { T.Get("hint_select") },
-                new[] { "y" }, new[] { T.Get("hint_apply") },
-                new[] { "start" }, new[] { T.Get("hint_play") },
+                Label = T.Get(key), Kind = RowKind.Toggle, IsOn = get,
+                Value = () => get() ? T.Get("on") : T.Get("off"),
+                Change = d => set(!get()),
             };
-            for (int i = 0; i < items.Length; i += 2)
-            {
-                var icon = new GlyphIcon { Height = 20, Top = 2, Keys = items[i] };
-                glyphs.Add(icon);
-                padHints.Controls.Add(icon);
-                var l = Theme.Label(items[i + 1][0], HintFont, Theme.Text);
-                padHints.Controls.Add(l);
-            }
-            bottom.Controls.Add(padHints);
-            padHints.BringToFront();
         }
 
-        static readonly Font HintFont = new Font(Theme.Type.FontFamily, 8f, FontStyle.Bold);
-
-        // after DPI scaling and whenever the glyph kind changes: line the icons and words up again
-        void LayoutPadHints()
+        /// <summary>A list of (value, text) pairs; a value set by hand in the ini is shown as "Custom (…)".</summary>
+        Row Choice(string key, string[][] items, Func<string> get, Action<string> set)
         {
-            int x = 0, gap = Theme.S(4);
-            foreach (Control c in padHints.Controls)
+            Func<int> index = () =>
             {
-                var icon = c as GlyphIcon;
-                if (icon != null)
-                    icon.Refit();
-                c.Left = x;
-                if (c is Label)
-                    c.Top = (padHints.Height - c.Height) / 2;
-                x += c.Width + (c is Label ? gap * 2 : gap);
-            }
+                for (int i = 0; i < items.Length; i++)
+                    if (string.Equals(items[i][0], get(), StringComparison.OrdinalIgnoreCase)) return i;
+                return -1;
+            };
+            return new Row
+            {
+                Label = T.Get(key), Kind = RowKind.Choice,
+                Value = () => { int i = index(); return i >= 0 ? items[i][1] : T.Get("opt_custom", get()); },
+                Change = d => { int i = index(); set(items[((Math.Max(0, i) + d) % items.Length + items.Length) % items.Length][0]); },
+            };
         }
 
-        PadKind shownKind = (PadKind)(-1);
-
-        void ShowPadHints(PadKind k)
+        Row Number(string key, double min, double max, double step, Func<double> get, Action<double> set, Func<string> text)
         {
-            bool show = k != PadKind.None && status.Text == "";
-            if (k != PadKind.None && k != shownKind)
+            return new Row
             {
-                shownKind = k;
-                foreach (var g in glyphs)
-                    g.Kind = k == PadKind.PlayStation ? "ps" : "xbox";
-                LayoutPadHints();
-            }
-            if (padHints.Visible != show)
-                padHints.Visible = show;
-            status.Visible = !show;
+                Label = T.Get(key), Kind = RowKind.Number, Value = text,
+                Change = d => set(Math.Max(min, Math.Min(max, Math.Round((get() + d * step) / step) * step))),
+            };
         }
 
-        void ShowPage(int index)
+        Row Act(string key, Func<string> value, Action act)
         {
-            page = index;
-            for (int i = 0; i < pages.Count; i++)
-            {
-                pages[i].Visible = i == index;
-                navButtons[i].Primary = i == index;
-                navButtons[i].Invalidate();
-            }
+            return new Row { Label = T.Get(key), Kind = RowKind.Action, Value = value, Activate = act };
         }
 
-        Panel NewPage(string title, out int y)
+        static Row Info(string label, string value)
         {
-            var p = new DoubleBufferedPanel { BackColor = Color.Transparent };
-            var head = Theme.Label(title, Theme.Ui(17f), Theme.Brass);
-            head.Location = new Point(22, 12);
-            p.Controls.Add(head);
-            p.Paint += (o, e) => Theme.Rule(e.Graphics, Theme.S(20), p.Width - Theme.S(20), Theme.S(50));
-            y = 62;
+            return new Row { Label = label, Kind = RowKind.Info, Value = () => value };
+        }
+
+        Page NewPage(string key, string name, int c0, int c1, int c2)
+        {
+            var p = new Page { Title = T.Get(key), Name = name, C0 = BladeCanvas.Rgb(c0), C1 = BladeCanvas.Rgb(c1), C2 = BladeCanvas.Rgb(c2) };
+            pages.Add(p);
             return p;
         }
 
-        // every setting is one row: label left, control from ValueX; the row with the focus lights up
-        RowPanel NewRow(Panel p, ref int y, string label, Control control)
+        static string[] P(string value, string text) { return new[] { value, text }; }
+
+        void BuildPages()
         {
-            var row = new RowPanel { Bounds = new Rectangle(RowX, y, RowW, RowH) };
-            if (label != null)
-            {
-                var l = Theme.Label(label);
-                l.Location = new Point(14, (RowH - 16) / 2);
-                row.Controls.Add(l);
-            }
-            if (control != null)
-            {
-                control.Location = new Point(ValueX, (RowH - control.Height) / 2);
-                row.Controls.Add(control);
-            }
-            p.Controls.Add(row);
-            y += RowH + 3;
-            return row;
-        }
-
-        CheckBox Toggle(Panel p, ref int y, string label)
-        {
-            var t = new RetroToggle();
-            NewRow(p, ref y, label, t);
-            return t;
-        }
-
-        RetroCombo ComboRow(Panel p, ref int y, string label, RetroCombo cb)
-        {
-            NewRow(p, ref y, label, cb);
-            return cb;
-        }
-
-        // one short line under a row (the detected monitor resolution)
-        void Hint(Panel p, ref int y, string text)
-        {
-            var h = Theme.Label(text, Theme.Small, Theme.AccentLight);
-            h.Location = new Point(RowX + ValueX + 4, y - 1);
-            p.Controls.Add(h);
-            y += 20;
-        }
-
-        Label Note(Panel p, ref int y, string text)
-        {
-            var info = Theme.Label(text, Theme.Small, Theme.TextDim);
-            info.MaximumSize = new Size(RowW - 8, 0);
-            info.Location = new Point(RowX + 8, y);
-            p.Controls.Add(info);
-            y += Theme.Unscaled(info.PreferredHeight) + 8;
-            return info;
-        }
-
-        // a sub heading inside a page (Tastenbelegung, Belegung) with an optional dim note right of it
-        void SubHead(Panel p, ref int y, string text, string note, Color? noteColor = null)
-        {
-            var l = Theme.Label(text, Theme.Ui(11.5f), Theme.Brass);
-            l.Location = new Point(RowX + 8, y + 2);
-            p.Controls.Add(l);
-            if (note != null)
-            {
-                var h = Theme.Label(note, Theme.Small, noteColor ?? Theme.TextDim);
-                h.Location = new Point(RowX + ValueX + 4, y + 6);
-                p.Controls.Add(h);
-            }
-            y += 28;
-        }
-
-        // value slider with its value right of it
-        RetroSlider Slider(Panel p, ref int y, string label, int min, int max, out Label value)
-        {
-            var sl = new RetroSlider { Minimum = min, Maximum = max, Width = 240, Height = 22 };
-            var row = NewRow(p, ref y, label, sl);
-            value = Theme.Label("", Theme.Bold, Theme.AccentLight);
-            value.Tag = "value";
-            value.Location = new Point(ValueX + 254, (RowH - 18) / 2);
-            row.Controls.Add(value);
-            return sl;
-        }
-
-        static DataGridView Table(int columns, int rows, bool selectable, int nameWeight = 30, int valueWeight = 20)
-        {
-            var g = new DataGridView
-            {
-                AllowUserToAddRows = false,
-                AllowUserToDeleteRows = false,
-                AllowUserToResizeRows = false,
-                AllowUserToResizeColumns = false,
-                ReadOnly = true,
-                MultiSelect = false,
-                SelectionMode = DataGridViewSelectionMode.CellSelect,
-                ScrollBars = ScrollBars.None,
-                RowHeadersVisible = false,
-                ColumnHeadersVisible = false,
-                BackgroundColor = Theme.Panel,
-                BorderStyle = BorderStyle.FixedSingle,
-                GridColor = Theme.Hex(0x1e4038),
-                CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
-            };
-            g.DefaultCellStyle.BackColor = Theme.Panel;
-            g.DefaultCellStyle.ForeColor = Theme.Text;
-            g.DefaultCellStyle.Font = Theme.Body;
-            g.DefaultCellStyle.SelectionBackColor = selectable ? Theme.Accent : Theme.Panel;
-            g.DefaultCellStyle.SelectionForeColor = selectable ? Theme.Ink : Theme.Text;
-            g.AlternatingRowsDefaultCellStyle.BackColor = Theme.PanelLight;
-            g.AlternatingRowsDefaultCellStyle.SelectionBackColor = selectable ? Theme.Accent : Theme.PanelLight;
-            g.RowTemplate.Height = TextRenderer.MeasureText("Ag", Theme.Body).Height + 6;
-            // two entries per line: name, value, name, value
-            for (int c = 0; c < columns; c++)
-            {
-                g.Columns.Add("c" + c, "");
-                g.Columns[c].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-                g.Columns[c].FillWeight = c % 2 == 0 ? nameWeight : valueWeight;
-                g.Columns[c].SortMode = DataGridViewColumnSortMode.NotSortable;
-                if (c % 2 == 1)
-                    g.Columns[c].DefaultCellStyle.ForeColor = Theme.AccentLight;
-            }
-            g.Height = Theme.Unscaled(g.RowTemplate.Height) * rows + 2;
-            return g;
-        }
-
-        static RetroCombo Options(params string[] pairs)
-        {
-            var cb = Theme.Combo(FieldW);
-            for (int i = 0; i + 1 < pairs.Length; i += 2)
-                cb.Items.Add(new Choice(pairs[i], pairs[i + 1]));
-            return cb;
-        }
-
-        static void Select(RetroCombo cb, string value)
-        {
-            foreach (Choice c in cb.Items)
-            {
-                if (string.Equals(c.Value, value, StringComparison.OrdinalIgnoreCase))
-                {
-                    cb.SelectedItem = c;
-                    return;
-                }
-            }
-            // value set by hand in the ini: show it rather than silently replacing it
-            var custom = new Choice(value, T.Get("opt_custom", value));
-            cb.Items.Add(custom);
-            cb.SelectedItem = custom;
-        }
-
-        static string Value(RetroCombo cb) { return ((Choice)cb.SelectedItem).Value; }
-
-        // ---- pages -------------------------------------------------------------------------------
-
-        Control BuildGraphicsPage()
-        {
-            int y;
-            var p = NewPage(T.Get("nav_gfx"), out y);
-            // only resolutions the game can show are offered (the HUD breaks above 3276 px width)
             var auto = Display.Auto();
-            var cur = Display.Current();
-            cbResolution = Options("auto", T.Get("gfx_res_auto", auto.Width, auto.Height));
-            foreach (var m in Display.Modes())
-                cbResolution.Items.Add(new Choice(m.Width + "x" + m.Height, m.ToString()));
-            ComboRow(p, ref y, T.Get("gfx_res"), cbResolution);
-            Hint(p, ref y, T.Get("gfx_res_hint", cur.Width, cur.Height));
-            cbMode = ComboRow(p, ref y, T.Get("gfx_mode"), Options("fullscreen", T.Get("gfx_mode_fs"), "borderless", T.Get("gfx_mode_bl"), "windowed", T.Get("gfx_mode_win")));
-            cbMsaa = ComboRow(p, ref y, T.Get("gfx_aa"), Options("0", T.Get("gfx_off"), "2", "2x MSAA", "4", "4x MSAA", "8", "8x MSAA"));
-            cbAniso = ComboRow(p, ref y, T.Get("gfx_af"), Options("0", T.Get("gfx_af_off"), "4", T.Get("gfx_af_x", 4), "8", T.Get("gfx_af_x", 8), "16", T.Get("gfx_af_x", 16)));
-            chkVSync = Toggle(p, ref y, T.Get("gfx_vsync"));
-            chkStretch = Toggle(p, ref y, T.Get("gfx_stretch"));
-            chkGrain = Toggle(p, ref y, T.Get("gfx_grain"));
-            return p;
-        }
+            var resolutions = new List<string[]> { P("auto", T.Get("gfx_res_auto", auto.Width, auto.Height)) };
+            foreach (var m in Display.Modes()) resolutions.Add(P(m.Width + "x" + m.Height, m.ToString()));
+            var modes = new[] { P("fullscreen", T.Get("gfx_mode_fs")), P("borderless", T.Get("gfx_mode_bl")), P("windowed", T.Get("gfx_mode_win")) };
+            Func<Row> mode = () => Choice("gfx_mode", modes, () => s.Mode, v => s.Mode = v);
+            Func<Row> grain = () => Toggle("gfx_grain", () => s.FilmGrain, v => s.FilmGrain = v);
+            Func<Row> mouse = () => Toggle("mo_modern", () => s.ModernMouse, v => s.ModernMouse = v);
+            Func<Row> pad = () => Toggle("pad_enable", () => s.Pad, v => s.Pad = v);
+            Func<Row> intro = () => Toggle("ga_intro", () => s.SkipIntro, v => s.SkipIntro = v);
+            Func<Row> subtitles = () => Toggle("au_subtitles", () => s.Subtitles, v => s.Subtitles = v);
 
-        Control BuildAudioPage()
-        {
-            int y;
-            var p = NewPage(T.Get("nav_audio"), out y);
+            // Innsmouth, 1922, by gaslight: dark sepia and sea green in turns, one shade per page, Info the calmest
+            var start = NewPage("nav_start", "start", 0x22604f, 0x0d2d26, 0x040f0c);
+            start.Side = "start";
+            start.Rows.Add(mode());
+            start.Rows.Add(grain());
+            start.Rows.Add(mouse());
+            start.Rows.Add(pad());
+            start.Rows.Add(subtitles());
+            start.Rows.Add(intro());
+
+            var gfx = NewPage("nav_gfx", "graphics", 0x6e4f2e, 0x352311, 0x120b05);
+            gfx.Rows.Add(Choice("gfx_res", resolutions.ToArray(), () => s.Resolution, v => s.Resolution = v));
+            gfx.Rows.Add(mode());
+            gfx.Rows.Add(Choice("gfx_aa", new[] { P("0", T.Get("gfx_off")), P("2", "2x MSAA"), P("4", "4x MSAA"), P("8", "8x MSAA") },
+                () => s.Msaa.ToString(Inv), v => s.Msaa = int.Parse(v, Inv)));
+            gfx.Rows.Add(Choice("gfx_af", new[] { P("0", T.Get("gfx_af_off")), P("4", T.Get("gfx_af_x", 4)), P("8", T.Get("gfx_af_x", 8)), P("16", T.Get("gfx_af_x", 16)) },
+                () => s.Anisotropy <= 1 ? "0" : s.Anisotropy.ToString(Inv), v => s.Anisotropy = int.Parse(v, Inv)));
+            gfx.Rows.Add(Toggle("gfx_vsync", () => s.VSync, v => s.VSync = v));
+            gfx.Rows.Add(Toggle("gfx_stretch", () => s.StretchFullscreenImages, v => s.StretchFullscreenImages = v));
+            gfx.Rows.Add(grain());
+
+            var audio = NewPage("nav_audio", "sound", 0x2b575b, 0x12282b, 0x050d0e);
             var spk = Speakers.Config();
-            var v = Theme.Label(spk == null ? T.Get("spk_unknown") : T.Get(spk), Theme.Bold, Theme.AccentLight);
-            v.Tag = "value";
-            var row = NewRow(p, ref y, T.Get("au_windows"), v);
-            var open = new RetroButton { Text = T.Get("au_open") };
-            open.Bounds = new Rectangle(RowW - 206, (RowH - 30) / 2, 196, 30);
-            open.Click += (o, e) => { try { Process.Start("control.exe", "mmsys.cpl"); } catch (Exception) { } };
-            row.Controls.Add(open);
-            chkSubtitles = Toggle(p, ref y, T.Get("au_subtitles"));
-            return p;
-        }
+            audio.Rows.Add(Info(T.Get("au_windows"), spk == null ? T.Get("spk_unknown") : T.Get(spk)));
+            audio.Rows.Add(Act("au_open_row", () => T.Get("act_open"), () => { try { Process.Start("control.exe", "mmsys.cpl"); } catch (Exception) { } }));
+            audio.Rows.Add(subtitles());
 
-        Control BuildMousePage()
-        {
-            int y;
-            var p = NewPage(T.Get("nav_mouse"), out y);
-            chkModernMouse = Toggle(p, ref y, T.Get("mo_modern"));
-            chkModernMouse.CheckedChanged += (o, e) => UpdateMouseUi();
-            slSens = Slider(p, ref y, T.Get("mo_sens"), 1, 100, out lblSens);
-            slSens.ValueChanged += (o, e) => UpdateMouseUi();
-            chkInvert = Toggle(p, ref y, T.Get("mo_invert"));
-            chkInvert.Enabled = options.Loaded;
-            y += 4;
-
-            SubHead(p, ref y, T.Get("keys_title"), options.Loaded ? T.Get("keys_hint") : T.Get("keys_nofile"), options.Loaded ? (Color?)null : Theme.Warn);
-            grid = Table(4, Half, true);
-            grid.Location = new Point(RowX + 4, y);
-            grid.Width = RowW - 8;
-            grid.Enabled = options.Loaded;
-            grid.CellDoubleClick += (o, e) => EditKey(ActionAt(e.RowIndex, e.ColumnIndex));
-            grid.KeyDown += (o, e) =>
+            var kb = NewPage("nav_mouse", "mouse", 0x634428, 0x2e1e10, 0x100a05);
+            kb.Rows.Add(mouse());
+            kb.Rows.Add(Number("mo_sens", 0.1, 10, 0.1, () => s.Sens, v => s.Sens = v,
+                () => s.ModernMouse ? s.Sens.ToString("0.0", Inv) : T.Get("mo_sens_off")));
+            if (options.Loaded)
             {
-                if (e.KeyCode == Keys.Enter && grid.CurrentCell != null) { EditKey(ActionAt(grid.CurrentCell.RowIndex, grid.CurrentCell.ColumnIndex)); e.Handled = true; }
-            };
-            p.Controls.Add(grid);
+                kb.Rows.Add(Toggle("mo_invert", () => options.InvertMouse, v => options.InvertMouse = v));
+                var presets = new[] { T.Get("keys_modern"), T.Get("keys_original") };
+                int preset = 0;
+                kb.Rows.Add(new Row
+                {
+                    Label = T.Get("keys_preset"), Kind = RowKind.Choice, Value = () => presets[preset],
+                    Change = d => preset = (preset + d + 2) % 2,
+                    Activate = () => options.Apply(preset == 0 ? GameOptions.ModernLayout() : GameOptions.OriginalLayout()),
+                });
+                foreach (var a in GameOptions.Actions)
+                {
+                    var act = a;
+                    kb.Rows.Add(new Row
+                    {
+                        Label = act.Name, Kind = RowKind.Action,
+                        Value = () => capturing == act ? T.Get("keys_capture") : KeyText(act),
+                        Activate = () => StartCapture(act),
+                    });
+                }
+            }
+            else
+                kb.Note = () => T.Get("keys_nofile");
 
-            int by = grid.Bottom + 8;
-            var edit = new RetroButton { Text = T.Get("keys_edit") };
-            edit.Bounds = new Rectangle(RowX + 4, by, 140, 30);
-            edit.Click += (o, e) => { if (grid.CurrentCell != null) EditKey(ActionAt(grid.CurrentCell.RowIndex, grid.CurrentCell.ColumnIndex)); };
-            var original = new RetroButton { Text = T.Get("keys_original") };
-            original.Bounds = new Rectangle(RowX + RowW - 4 - 150, by, 150, 30);
-            original.Click += (o, e) => { options.Apply(GameOptions.OriginalLayout()); FillKeys(); };
-            var modern = new RetroButton { Text = T.Get("keys_modern") };
-            modern.Bounds = new Rectangle(original.Left - 8 - 160, by, 160, 30);
-            modern.Click += (o, e) => { options.Apply(GameOptions.ModernLayout()); FillKeys(); };
-            foreach (var b in new[] { edit, modern, original })
-                b.Enabled = options.Loaded;
-            p.Controls.AddRange(new Control[] { edit, modern, original });
-            return p;
-        }
-
-        Control BuildPadPage()
-        {
-            int y;
-            var p = NewPage(T.Get("nav_pad"), out y);
-            chkPad = new RetroToggle();
-            var row = NewRow(p, ref y, T.Get("pad_enable"), chkPad);
-            chkPad.CheckedChanged += (o, e) => UpdatePadUi();
-            lblPadStatus = Theme.Label("", Theme.Bold, Theme.TextDim);
-            lblPadStatus.Tag = "value";
-            lblPadStatus.Location = new Point(ValueX + 92, (RowH - 18) / 2);
-            row.Controls.Add(lblPadStatus);
-
-            slPadLook = Slider(p, ref y, T.Get("pad_look"), 60, 400, out lblPadLook);
-            slPadLook.ValueChanged += (o, e) => UpdatePadUi();
-            chkPadInvert = Toggle(p, ref y, T.Get("pad_invert"));
-            y += 4;
-
-            SubHead(p, ref y, T.Get("pad_layout"), T.Get("pad_layout_hint"));
-            Func<string, string> act = id => GameOptions.Action(id).Name;
-            var rows = new[]
+            var ctl = NewPage("nav_pad", "controller", 0x305c3d, 0x152b1b, 0x060e08);
+            ctl.Rows.Add(pad());
+            ctl.Rows.Add(Number("pad_look", 60, 400, 20, () => s.PadLook, v => s.PadLook = v, () => s.PadLook.ToString("0", Inv) + " °/s"));
+            ctl.Rows.Add(Toggle("pad_invert", () => s.PadInvert, v => s.PadInvert = v));
+            ctl.Rows.Add(Choice("c_glyphs", new[] { P("auto", T.Get("c_glyphs_auto")), P("xbox", "Xbox"), P("ps", "PlayStation") },
+                () => s.Glyphs, v => s.Glyphs = v));
+            Func<string, string> an = id => GameOptions.Action(id).Name;
+            // the Xbox version's default layout (manual: Controller Configuration 1)
+            foreach (var r in new[]
             {
-                // the Xbox version's default layout (manual: Controller Configuration 1)
-                new[] { T.Get("pad_lstick"), T.Get("pad_move"), "LB / L1", act("heal") },
-                new[] { T.Get("pad_rstick"), T.Get("pad_lookaround"), "RB / R1", act("inv") },
-                new[] { "RT / R2", act("fire"), T.Get("pad_r3"), act("sneak") },
-                new[] { "LT / L2", act("aim"), T.Get("pad_view"), act("skip") },
-                new[] { T.Get("pad_a"), act("action"), "Start / Options", T.Get("pad_menu") },
-                new[] { T.Get("pad_b"), act("crouch"), T.Get("pad_dup"), T.Get("pad_nextweapon") },
-                new[] { T.Get("pad_x"), act("jump"), T.Get("pad_ddown"), act("weapon") },
-                new[] { T.Get("pad_y"), act("reload"), T.Get("pad_dleft"), act("leanl") },
-                new[] { "", "", T.Get("pad_dright"), act("leanr") },
-            };
-            var layout = Table(4, rows.Length, false, 24, 26);
-            layout.Location = new Point(RowX + 4, y);
-            layout.Width = RowW - 8;
-            foreach (var r in rows)
-                layout.Rows.Add(r[0], r[1], r[2], r[3]);
-            layout.TabStop = false;
-            p.Controls.Add(layout);
-            y = layout.Bottom + 8;
-            Note(p, ref y, T.Get("pad_menus"));
-            return p;
-        }
+                P(T.Get("pad_lstick"), T.Get("pad_move")), P(T.Get("pad_rstick"), T.Get("pad_lookaround")),
+                P("RT / R2", an("fire")), P("LT / L2", an("aim")), P(T.Get("pad_a"), an("action")), P(T.Get("pad_b"), an("crouch")),
+                P(T.Get("pad_x"), an("jump")), P(T.Get("pad_y"), an("reload")), P("LB / L1", an("heal")), P("RB / R1", an("inv")),
+                P(T.Get("pad_r3"), an("sneak")), P(T.Get("pad_view"), an("skip")), P("Start / Options", T.Get("pad_menu")),
+                P(T.Get("pad_dup"), T.Get("pad_nextweapon")), P(T.Get("pad_ddown"), an("weapon")),
+                P(T.Get("pad_dleft"), an("leanl")), P(T.Get("pad_dright"), an("leanr")),
+            })
+                ctl.Rows.Add(Info(r[0], r[1]));
 
-        Control BuildGamePage()
-        {
-            int y;
-            var p = NewPage(T.Get("nav_game"), out y);
-            cbLanguage = ComboRow(p, ref y, T.Get("ga_lang"), Options("English", "English", "Deutsch", "Deutsch", "Francais", "Français"));
-            chkSkipIntro = Toggle(p, ref y, T.Get("ga_intro"));
-            y += 12;
-            var saves = new RetroButton { Text = T.Get("ga_saves") };
-            saves.Bounds = new Rectangle(RowX + 8, y, 240, 32);
-            saves.Click += (o, e) =>
+            var game = NewPage("nav_game", "game", 0x214e57, 0x0e2428, 0x040b0d);
+            game.Rows.Add(Choice("ga_lang", new[] { P("English", "English"), P("Deutsch", "Deutsch"), P("Francais", "Français") },
+                () => s.Language, v => s.Language = v));
+            game.Rows.Add(intro());
+            game.Rows.Add(subtitles());
+            game.Rows.Add(Act("ga_saves_row", () => T.Get("act_open"), () =>
             {
                 var d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), @"Bethesda\Call of Cthulhu");
-                if (Directory.Exists(d))
-                    Process.Start("explorer.exe", "\"" + d + "\"");
-            };
-            p.Controls.Add(saves);
-            return p;
-        }
+                if (Directory.Exists(d)) Process.Start("explorer.exe", "\"" + d + "\"");
+            }));
 
-        Control BuildInfoPage()
-        {
-            int y;
-            var p = NewPage(T.Get("nav_info"), out y);
-            var lines = new List<string>();
-            lines.Add(T.Get("info_game", dir));
-            lines.Add(check.Version + (check.LargeAddressAware ? "  ·  Large Address Aware" : ""));
-            if (!check.Ok)
-                lines.Add(T.Get("info_problems") + " " + string.Join(" | ", check.Problems));
-            else
-                lines.Add(check.Tested ? T.Get("info_tested") : T.Get("info_untested"));
-            lines.Add("");
-            lines.Add(T.Get("info_components"));
-            var text = Theme.Label(string.Join("\n", lines));
-            text.MaximumSize = new Size(RowW - 16, 0);
-            text.Location = new Point(RowX + 8, y);
-            p.Controls.Add(text);
-            y += Theme.Unscaled(text.PreferredHeight) + 14;
-            // language: the window is rebuilt in the new language (settings are saved first)
-            var cbLang = ComboRow(p, ref y, T.Get("info_lang"), Options("auto", T.Get("lang_auto"), "en", "English", "de", "Deutsch"));
-            Select(cbLang, T.Language);
-            cbLang.SelectedIndexChanged += (o, e) =>
+            var info = NewPage("nav_info", "info", 0x363b3b, 0x1b1e1e, 0x0a0b0b);
+            info.Side = "info";
+            info.Rows.Add(Toggle("i_upd_auto", () => s.UpdateCheck, v => s.UpdateCheck = v));
+            info.Rows.Add(Act("i_upd_row", () => updateText, OnUpdateAction));
+            info.Rows.Add(Toggle("s_sounds", () => s.Sounds, v => { s.Sounds = v; sounds.Enabled = v; }));
+            var langs = new[] { P("auto", T.Get("lang_auto")), P("de", "Deutsch"), P("en", "English") };
+            info.Rows.Add(new Row
             {
-                var lang = Value(cbLang);
-                if (lang == T.Language)
-                    return;
-                if (!Game.IsRunning())
-                    SaveAll();
-                try { T.SaveLanguage(dir, lang); } catch (Exception) { }
-                Application.Restart();
-            };
-            y += 12;
-            int bw = (RowW - 16 - 16) / 3;
-            var open = new RetroButton { Text = T.Get("info_open") };
-            open.Bounds = new Rectangle(RowX + 8, y, bw, 32);
-            open.Click += (o, e) => Process.Start("explorer.exe", "\"" + dir + "\"");
-            var readme = new RetroButton { Text = T.Get("info_readme") };
-            readme.Bounds = new Rectangle(open.Right + 8, y, bw, 32);
-            readme.Click += (o, e) =>
+                Label = T.Get("info_lang"), Kind = RowKind.Choice,
+                Value = () => langs.First(l => l[0] == T.Language)[1],
+                Change = d => ChangeLanguage(langs[(Array.FindIndex(langs, l => l[0] == T.Language) + d + 3) % 3][0]),
+            });
+            info.Rows.Add(Act("info_open_row", () => T.Get("act_open"), () => Process.Start("explorer.exe", "\"" + dir + "\"")));
+            info.Rows.Add(Act("info_readme_row", () => T.Get("act_open"), () =>
             {
-                var r = Path.Combine(dir, @"_HDPatch\README.txt");
+                var r = Path.Combine(dir, Game.PatchDir, "README.txt");
                 if (File.Exists(r)) Process.Start("notepad.exe", "\"" + r + "\"");
-            };
-            var remove = new RetroButton { Text = T.Get("info_uninstall") };
-            remove.Bounds = new Rectangle(readme.Right + 8, y, bw, 32);
-            remove.Click += (o, e) =>
-            {
-                // the uninstaller replaces this launcher with the original: start it, then get out of its way
-                var u = Path.Combine(dir, @"_HDPatch\CoCHD_Setup.exe");
-                if (!File.Exists(u))
-                    return;
-                Process.Start(new ProcessStartInfo(u, "/uninstall") { WorkingDirectory = dir });
-                Close();
-            };
-            p.Controls.AddRange(new Control[] { open, readme, remove });
-            return p;
-        }
-
-        // ---- values --------------------------------------------------------------------------------
-
-        void LoadValues()
-        {
-            Select(cbResolution, s.Resolution);
-            Select(cbMode, s.Mode);
-            Select(cbMsaa, s.Msaa.ToString(Inv));
-            Select(cbAniso, s.Anisotropy <= 1 ? "0" : s.Anisotropy.ToString(Inv));
-            chkVSync.Checked = s.VSync;
-            chkStretch.Checked = s.StretchFullscreenImages;
-            chkGrain.Checked = s.FilmGrain;
-
-            chkSubtitles.Checked = s.Subtitles;
-
-            chkModernMouse.Checked = s.ModernMouse;
-            slSens.Value = (int)Math.Round(s.Sens * 10);
-            chkInvert.Checked = options.InvertMouse;
-            FillKeys();
-
-            chkPad.Checked = s.Pad;
-            slPadLook.Value = (int)Math.Round(s.PadLook);
-            chkPadInvert.Checked = s.PadInvert;
-
-            Select(cbLanguage, s.Language);
-            chkSkipIntro.Checked = s.SkipIntro;
-            UpdateMouseUi();
-            UpdatePadUi();
-        }
-
-        void TakeValues()
-        {
-            s.Resolution = Value(cbResolution);
-            s.Mode = Value(cbMode);
-            s.Msaa = int.Parse(Value(cbMsaa), Inv);
-            s.Anisotropy = int.Parse(Value(cbAniso), Inv);
-            s.VSync = chkVSync.Checked;
-            s.StretchFullscreenImages = chkStretch.Checked;
-            s.FilmGrain = chkGrain.Checked;
-
-            s.Subtitles = chkSubtitles.Checked;
-
-            s.ModernMouse = chkModernMouse.Checked;
-            s.Sens = slSens.Value / 10.0;
-            options.InvertMouse = chkInvert.Checked;
-
-            s.Pad = chkPad.Checked;
-            s.PadLook = slPadLook.Value;
-            s.PadInvert = chkPadInvert.Checked;
-
-            s.Language = Value(cbLanguage);
-            s.SkipIntro = chkSkipIntro.Checked;
-        }
-
-        void UpdateMouseUi()
-        {
-            slSens.Enabled = chkModernMouse.Checked;
-            lblSens.Text = chkModernMouse.Checked ? (slSens.Value / 10.0).ToString("0.0", Inv) : T.Get("mo_sens_game");
-        }
-
-        void UpdatePadUi()
-        {
-            slPadLook.Enabled = chkPadInvert.Enabled = chkPad.Checked;
-            lblPadLook.Text = slPadLook.Value + " °/s";
-        }
-
-        void UpdatePadStatus(PadKind kind)
-        {
-            bool on = kind != PadKind.None;
-            var text = kind == PadKind.PlayStation ? T.Get("pad_on_ps") : on ? T.Get("pad_on") : T.Get("pad_off");
-            if (lblPadStatus.Text != text)
-                lblPadStatus.Text = text;
-            lblPadStatus.ForeColor = on ? Theme.Good : Theme.TextDim;
-        }
-
-        int Half { get { return (GameOptions.Actions.Length + 1) / 2; } }
-
-        int ActionAt(int row, int col)
-        {
-            if (row < 0 || col < 0)
-                return -1;
-            int i = row + (col >= 2 ? Half : 0);
-            return i < GameOptions.Actions.Length ? i : -1;
-        }
-
-        static string KeyText(GameAction a, GameOptions o)
-        {
-            var k = o.Get(a);
-            if (!k.HasValue)
-                return "—";
-            // Windows names some keys in capitals ("UMSCHALT"): write them like the others
-            var s = k.Value.ToString();
-            return s.Length > 1 && s == s.ToUpperInvariant() && s.Any(char.IsLetter) ? s.Substring(0, 1) + s.Substring(1).ToLowerInvariant() : s;
-        }
-
-        void FillKeys()
-        {
-            var keep = grid.CurrentCell != null ? new Point(grid.CurrentCell.ColumnIndex, grid.CurrentCell.RowIndex) : Point.Empty;
-            grid.Rows.Clear();
-            var all = GameOptions.Actions;
-            for (int r = 0; r < Half; r++)
-            {
-                var b = r + Half < all.Length ? all[r + Half] : null;
-                grid.Rows.Add(all[r].Name, KeyText(all[r], options), b != null ? b.Name : "", b != null ? KeyText(b, options) : "");
-            }
-            if (grid.Rows.Count > 0)
-                grid.CurrentCell = grid.Rows[Math.Min(keep.Y, grid.Rows.Count - 1)].Cells[keep.X];
-        }
-
-        void EditKey(int index)
-        {
-            if (index < 0 || !options.Loaded)
-                return;
-            var a = GameOptions.Actions[index];
-            using (var dlg = new KeyBindDialog(a))
-            {
-                if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result.HasValue)
+            }));
+            if (File.Exists(uninstSetup))
+                info.Rows.Add(Act("info_uninstall_row", () => T.Get("act_remove"), () =>
                 {
-                    options.Assign(a, dlg.Result.Value);
-                    FillKeys();
+                    // the uninstaller replaces this launcher with the original: start it, then get out of its way
+                    Process.Start(new ProcessStartInfo(uninstSetup, "/uninstall") { WorkingDirectory = dir });
+                    Close();
+                }));
+            info.Note = () =>
+                T.Get("info_game", check.Version + (check.LargeAddressAware ? "  ·  Large Address Aware" : "")) + "  ·  " +
+                (check.Ok ? (check.Tested ? T.Get("info_tested") : T.Get("info_untested")) : T.Get("info_problems") + " " + string.Join(" | ", check.Problems)) +
+                "\n" + T.Get("i_patch", Version.Text) + "\n" + T.Get("i_thirdparty");
+        }
+
+        string KeyText(GameAction a)
+        {
+            var k = options.Get(a);
+            if (!k.HasValue || k.Value.IsNone) return "—";
+            // Windows names some keys in capitals ("UMSCHALT"): write them like the others
+            var t = k.Value.ToString();
+            return t.Length > 1 && t == t.ToUpperInvariant() && t.Any(char.IsLetter) ? t.Substring(0, 1) + t.Substring(1).ToLowerInvariant() : t;
+        }
+
+        void ChangeLanguage(string lang)
+        {
+            if (lang == T.Language || snapshotMode) return;
+            if (!Game.IsRunning()) Save(false);
+            try { T.SaveLanguage(dir, lang); } catch (Exception) { }
+            Application.Restart();
+        }
+
+        // ------------------------------------------------------------------ blade layout
+
+        float TargetEdge(int i)
+        {
+            int n = pages.Count;
+            return i == cur ? cur * S - 3 : i > cur ? W - (n - i) * S : (i + 1) * S;
+        }
+
+        // ------------------------------------------------------------------ painting
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            hits.Clear();
+            renderScale = scale;
+            BladeDpi.Paint(e, this, scale, ref backBuffer, Render);
+        }
+
+        Bitmap backBuffer;
+
+        void Render(Graphics g)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using (var bg = new SolidBrush(BladeCanvas.BgSilver)) g.FillRectangle(bg, 0, 0, W, H);
+
+            DrawActive(g);
+            for (int i = cur - 1; i >= 0; i--) DrawStrip(g, i, true);
+            for (int i = cur + 1; i < pages.Count; i++) DrawStrip(g, i, false);
+        }
+
+        void DrawStrip(Graphics g, int i, bool left)
+        {
+            float edge = left ? (i + 1) * S : edgeX[i];
+            int idx = i;
+            RectangleF r;
+            if (sliding && !snapshotMode && !slideCacheOff) r = DrawStripCached(g, i, left, edge);
+            else r = canvas.DrawStrip(g, pages[i].Title, left, edge, i);
+            hits.Add(new Hit { R = r, OnClick = () => SelectPage(idx) });
+        }
+
+        // While sliding the strips are drawn from prepared pictures too: a strip only shifts sideways with its edge, so one
+        // picture of its visible band per strip and side is enough (gradients and rotated text cost ~7 ms per frame at 200 %).
+        readonly Dictionary<int, Bitmap> stripCache = new Dictionary<int, Bitmap>();
+        float stripScale;
+
+        /// <summary>Quiet time: prepare one missing strip picture (all strips, both sides), so no slide starts with a hitch.</summary>
+        void PrepareOneStrip()
+        {
+            for (int i = 0; i < pages.Count; i++)
+                foreach (var left in new[] { true, false })
+                    if (!stripCache.ContainsKey(i * 2 + (left ? 1 : 0))) { StripPicture(i, left); return; }
+        }
+
+        RectangleF DrawStripCached(Graphics g, int i, bool left, float edge)
+        {
+            float m = C + TB + 6;
+            float e0 = left ? S + m : m;   // the edge inside the picture; the band starts at 0
+            var bmp = StripPicture(i, left);
+            int pw = bmp.Width, ph = bmp.Height;
+            // whole device pixels, so the strip stays sharp while it moves
+            float x = (float)Math.Round((edge - e0) * renderScale) / renderScale;
+            var st = g.Save();
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.CompositingQuality = CompositingQuality.HighSpeed;
+            g.DrawImage(bmp, new RectangleF(x, 0, pw / renderScale, H), new RectangleF(0, 0, pw, ph), GraphicsUnit.Pixel);
+            g.Restore(st);
+            return left ? new RectangleF(i * S, 0, S + TB, H) : new RectangleF(edge - TB, 0, S + TB, H);
+        }
+
+        Bitmap StripPicture(int i, bool left)
+        {
+            float m = C + TB + 6, bandW = S + 2 * m;
+            float e0 = left ? S + m : m;
+            int pw = (int)Math.Ceiling(bandW * renderScale), ph = (int)Math.Round(H * renderScale);
+            if (stripScale != renderScale) { DropStripCache(); stripScale = renderScale; }
+            int key = i * 2 + (left ? 1 : 0);
+            Bitmap bmp;
+            if (!stripCache.TryGetValue(key, out bmp))
+            {
+                bmp = new Bitmap(pw, ph, PixelFormat.Format32bppPArgb);
+                bmp.SetResolution(96, 96);
+                using (var sg = Graphics.FromImage(bmp))
+                {
+                    sg.SmoothingMode = SmoothingMode.AntiAlias;
+                    sg.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    sg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    sg.ScaleTransform(renderScale, renderScale);
+                    canvas.DrawStrip(sg, pages[i].Title, left, e0, i);
+                }
+                stripCache[key] = bmp;
+            }
+            return bmp;
+        }
+
+        void DropStripCache()
+        {
+            foreach (var b in stripCache.Values) b.Dispose();
+            stripCache.Clear();
+        }
+
+        // While a blade slides its content does not change, it only moves: it is drawn once into this bitmap (at its
+        // final place, real pixel size) and then just shifted. A full render at 200 % takes ~80 ms - far more than the
+        // 15 ms animation step, which made the sliding stutter. After the slide the blade is drawn normally again.
+        // The neighbours' pictures are prepared ahead in idle time, so the first frame of a slide has no hitch either.
+        bool sliding;
+        bool slideCacheOff;   // /bench only: measure the old full render per frame
+        readonly Dictionary<int, Bitmap> slideCache = new Dictionary<int, Bitmap>();
+        float slideScale;
+        DateTime lastChange = DateTime.UtcNow;
+
+        /// <summary>Something on the pages changed (value, focus, status, controller): prepared pictures are outdated.</summary>
+        void DropSlideCache()
+        {
+            lastChange = DateTime.UtcNow;
+            foreach (var b in slideCache.Values) b.Dispose();
+            slideCache.Clear();
+        }
+
+        /// <summary>Draws page i (focus on its first row, as after LB/RB) at its final place into a bitmap at real pixel size.</summary>
+        Bitmap BuildSlideCache(int i)
+        {
+            int pw = (int)Math.Round(W * renderScale), ph = (int)Math.Round(H * renderScale);
+            int keepCur = cur, keepFocus = focus;
+            var keepHits = new List<Hit>(hits);
+            var bmp = new Bitmap(pw, ph, PixelFormat.Format32bppPArgb);
+            bmp.SetResolution(96, 96);
+            try
+            {
+                cur = i;
+                if (i != keepCur) focus = 0;
+                using (var cg = Graphics.FromImage(bmp))
+                {
+                    cg.SmoothingMode = SmoothingMode.AntiAlias;
+                    cg.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    cg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    cg.ScaleTransform(renderScale, renderScale);
+                    DrawActiveAt(cg, TargetEdge(i));
                 }
             }
+            finally
+            {
+                cur = keepCur;
+                focus = keepFocus;
+                hits.Clear();
+                hits.AddRange(keepHits);
+            }
+            return bmp;
         }
 
-        // ---- controller ----------------------------------------------------------------------------
-
-        // The launcher with a controller: d-pad / left stick up-down moves through the page (and the buttons at
-        // the bottom), left-right changes a list, slider or switch, A presses / switches, LB / RB change pages,
-        // Y applies, Start plays.
-        int repeatDir;
-        DateTime repeatAt;
-
-        void PollPad()
+        /// <summary>Quiet time (0.4 s without changes): prepare the pictures of the pages next to the current one.</summary>
+        void PrepareNeighbours()
         {
-            if (snapshot || !Visible)
-                return;
-            var p = pads.Poll();
-            var k = pads.Kind;
-            ShowPadHints(k);
-            UpdatePadStatus(k);
-            var last = lastPad;
-            lastPad = p;
-            if (!ContainsFocus || Form.ActiveForm != this || k == PadKind.None)
-                return;
-
-            Func<ushort, bool> pressed = b => p.Has(b) && !last.Has(b);
-            if (pressed(Pads.Start)) { Play(); return; }
-            if (pressed(Pads.LB)) { ShowPage((page + pages.Count - 1) % pages.Count); FocusFirst(); return; }
-            if (pressed(Pads.RB)) { ShowPage((page + 1) % pages.Count); FocusFirst(); return; }
-            if (pressed(Pads.Y)) { if (SaveAll()) SetStatus(T.Get("st_saved"), Theme.Good); return; }
-            if (pressed(Pads.A)) { Activate(ActiveLeaf()); return; }
-
-            // directions with key repeat (first after 400 ms, then every 110 ms)
-            int dir = 0;
-            const int dz = 16000;
-            if (p.Has(Pads.DPadUp) || p.LY > dz) dir = 1;
-            else if (p.Has(Pads.DPadDown) || p.LY < -dz) dir = 2;
-            else if (p.Has(Pads.DPadLeft) || p.LX < -dz) dir = 3;
-            else if (p.Has(Pads.DPadRight) || p.LX > dz) dir = 4;
-            if (dir == 0)
+            if (sliding || snapshotMode || IsDisposed || !Visible || Opacity == 0 || Form.ActiveForm != this || capturing != null) return;
+            if ((DateTime.UtcNow - lastChange).TotalMilliseconds < 400) return;
+            if (slideScale != scale) { DropSlideCache(); slideScale = scale; }
+            float keep = renderScale;
+            renderScale = scale;
+            foreach (var i in new[] { cur + 1, cur - 1 })
             {
-                repeatDir = 0;
+                if (i < 0 || i >= pages.Count || slideCache.ContainsKey(i)) continue;
+                slideCache[i] = BuildSlideCache(i);
+                renderScale = keep;
+                return;   // one per call, the window stays responsive
+            }
+            PrepareOneStrip();
+            renderScale = keep;
+        }
+
+        void DrawActive(Graphics g)
+        {
+            float target = TargetEdge(cur);
+            if (sliding && !snapshotMode && !slideCacheOff && edgeX[cur] >= target)
+            {
+                int pw = (int)Math.Round(W * renderScale), ph = (int)Math.Round(H * renderScale);
+                if (slideScale != renderScale) { DropSlideCache(); slideScale = renderScale; }
+                Bitmap cache;
+                if (!slideCache.TryGetValue(cur, out cache) || cache.Width != pw || cache.Height != ph)
+                    slideCache[cur] = cache = BuildSlideCache(cur);
+                // whole device pixels, so the picture stays sharp while it moves. No clip path needed: the picture already
+                // has the blade's shape (transparent outside), shifted by dx it matches the shape at the current edge.
+                float dx = (float)Math.Round((edgeX[cur] - target) * renderScale) / renderScale;
+                var st = g.Save();
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.CompositingQuality = CompositingQuality.HighSpeed;
+                // only the blade's part of the picture (left of it everything is transparent)
+                int sx = Math.Max(0, (int)Math.Floor((target - C - TB - 2) * renderScale));
+                float lx = sx / renderScale;
+                g.DrawImage(cache, new RectangleF(lx + dx, 0, W - lx, H), new RectangleF(sx, 0, pw - sx, ph), GraphicsUnit.Pixel);
+                g.Restore(st);
                 return;
             }
-            var now = DateTime.UtcNow;
-            if (dir == repeatDir && now < repeatAt)
-                return;
-            repeatAt = now.AddMilliseconds(dir == repeatDir ? 110 : 400);
-            repeatDir = dir;
-            if (dir <= 2)
-                MoveFocus(dir == 2);
+            DrawActiveAt(g, edgeX[cur]);
+        }
+
+        void DrawActiveAt(Graphics g, float edge)
+        {
+            var p = pages[cur];
+            using (var shape = canvas.RightShape(edge))
+            {
+                var saved = g.Save();
+                g.SetClip(shape);
+                canvas.BackdropRight = W - (pages.Count - 1 - cur) * S + 4;
+                canvas.FillBlade(g, edge, p.C0, p.C1, p.C2, 340, 620, 420);
+
+                float cl = edge + 3 + TB + 28;
+                float cw = (W - (pages.Count - 1 - cur) * S - TB - 26) - (cur * S + TB + 28);
+                bool status = !string.IsNullOrEmpty(statusMessage);
+                var hints = new List<BladeHint>
+                {
+                    new BladeHint { Glyphs = new[] { "lb", "rb" }, Text = T.Get("pad_page"), Act = () => SelectPage(cur < pages.Count - 1 ? cur + 1 : 0) },
+                    new BladeHint { Glyphs = new[] { "y" }, Text = T.Get("pad_apply"), Act = SaveAndApply },
+                    new BladeHint { Glyphs = new[] { "b" }, Text = T.Get("pad_close"), Act = CloseWithSound },
+                    new BladeHint { Glyphs = new[] { "a" }, Text = T.Get("pad_select"), Act = () => ActivateFocused() },
+                };
+                canvas.DrawHeadAndFoot(g, edge, cl, cw, p.Title, status ? statusMessage : T.Get("motto"), status, hints, GlyphKind(),
+                    (r, act) => hits.Add(new Hit { R = r, OnClick = act }));
+                DrawRows(g, p, cl, cw);
+                if (p.Side == "start") DrawStartSide(g, cl + SideRows + SideGap, cl + cw);
+                if (p.Side == "info") DrawInfoSide(g, cl + SideRows + SideGap, cl + cw);
+                g.Restore(saved);
+            }
+        }
+
+        void DrawRows(Graphics g, Page p, float cl, float cw)
+        {
+            float listW = p.Side != null ? SideRows : cw;
+            float limit = H - FootH - 12;
+            if (p.Side == "start") limit = H - 84 - 16 - 12;
+            float noteTop = NoteTop(g, p, cw);
+            if (noteTop > 0) limit = Math.Min(limit, noteTop - 12);
+            float avail = limit - RowsTop;
+            int n = p.Rows.Count;
+            float total = n * (RowH + RowGap) - RowGap;
+            bool scroll = total > avail;
+            if (!scroll) p.Scroll = 0;
+            float rowW = scroll ? listW - 12 : listW;
+
+            wheelPage = null;
+            if (!scroll)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    var r = new RectangleF(cl, RowsTop + i * (RowH + RowGap), rowW, RowH);
+                    var pill = DrawRow(g, p, i, r);
+                    AddRowHits(p, i, r, pill);
+                }
+            }
             else
-                Adjust(ActiveLeaf(), dir == 4 ? 1 : -1);
-        }
-
-        /// <summary>The control that really holds the focus (ActiveControl stops at nested containers).</summary>
-        Control ActiveLeaf()
-        {
-            Control c = ActiveControl;
-            var container = c as ContainerControl;
-            while (container != null && container.ActiveControl != null)
             {
-                c = container.ActiveControl;
-                container = c as ContainerControl;
+                const int M = 26;
+                float fTop = focus * (RowH + RowGap), fBot = fTop + RowH;
+                if (fTop - M < p.Scroll) p.Scroll = (int)Math.Max(0, fTop - M);
+                if (fBot + M > p.Scroll + avail) p.Scroll = (int)(fBot + M - avail);
+                p.Scroll = (int)Math.Max(0, Math.Min(total - avail, p.Scroll));
+
+                int pad = 4;
+                var pills = new RectangleF[n];
+                float rs = renderScale;
+                float bw = rowW + pad * 2, bh = avail + pad * 2;
+                using (var bmp = new Bitmap((int)Math.Ceiling(bw * rs), (int)Math.Ceiling(bh * rs), PixelFormat.Format32bppPArgb))
+                {
+                    bmp.SetResolution(96, 96);
+                    using (var bg = Graphics.FromImage(bmp))
+                    {
+                        bg.SmoothingMode = SmoothingMode.AntiAlias;
+                        bg.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                        bg.ScaleTransform(rs, rs);
+                        bg.TranslateTransform(pad, pad - p.Scroll);
+                        for (int i = 0; i < n; i++)
+                            pills[i] = DrawRow(bg, p, i, new RectangleF(0, i * (RowH + RowGap), rowW, RowH));
+                    }
+                    BladeCanvas.FadeEdges(bmp, rs, pad, p.Scroll > 1, p.Scroll + avail < total - 1);
+                    g.DrawImage(bmp, new RectangleF(cl - pad, RowsTop - pad, bw, bh));
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    float y = RowsTop + i * (RowH + RowGap) - p.Scroll;
+                    float top = Math.Max(RowsTop, y), bot = Math.Min(y + RowH, RowsTop + avail);
+                    if (bot - top < 4) continue;
+                    var pill = pills[i];
+                    pill.Offset(cl, RowsTop - p.Scroll);
+                    AddRowHits(p, i, new RectangleF(cl, top, rowW, bot - top), pill);
+                }
+                float tx = cl + listW - 6;
+                using (var track = new SolidBrush(Color.FromArgb(46, 0, 0, 0)))
+                using (var thumb = new SolidBrush(Color.FromArgb(115, 255, 255, 255)))
+                {
+                    BladeCanvas.FillRound(g, track, new RectangleF(tx, RowsTop, 6, avail), 3);
+                    float th = Math.Max(30, avail * avail / total);
+                    float ty = RowsTop + (avail - th) * p.Scroll / (total - avail);
+                    BladeCanvas.FillRound(g, thumb, new RectangleF(tx, ty, 6, th), 3);
+                }
+                wheelPage = p;
             }
-            return c;
+
+            if (noteTop > 0)
+            {
+                using (var line = new Pen(Color.FromArgb(41, 255, 255, 255)))
+                    g.DrawLine(line, cl, noteTop, cl + cw, noteTop);
+                var nf = Theme.Display(9f, FontStyle.Regular);
+                using (var nb = new SolidBrush(Color.FromArgb(200, 255, 255, 255)))
+                    g.DrawString(p.Note(), nf, nb, new RectangleF(cl, noteTop + 7, cw, H - FootH - noteTop));
+            }
+
+            if (p.Side == "start") DrawStatusLine(g, cl, cw);
         }
 
-        /// <summary>Selectable controls of the visible page, top to bottom, then the buttons at the bottom.</summary>
-        List<Control> FocusRing()
+        Page wheelPage;
+
+        float NoteTop(Graphics g, Page p, float cw)
         {
-            var list = new List<Control>();
-            Collect(pages[page], list);
-            // rows are nested panels: order by the position on screen
-            list.Sort((a, b) =>
+            if (p.Note == null) return 0;
+            var text = p.Note();
+            if (string.IsNullOrEmpty(text)) return 0;
+            var sz = g.MeasureString(text, Theme.Display(9f, FontStyle.Regular), (int)cw);
+            return H - FootH - 14 - sz.Height - 8;
+        }
+
+        RectangleF DrawRow(Graphics g, Page p, int i, RectangleF r)
+        {
+            var row = p.Rows[i];
+            return BladeCanvas.DrawRow(g, r, row.Label, row.Value != null ? row.Value() : "", row.Kind,
+                row.Kind == RowKind.Toggle && row.IsOn(), i == focus);
+        }
+
+        void AddRowHits(Page p, int i, RectangleF r, RectangleF pill)
+        {
+            int idx = i;
+            var row = p.Rows[idx];
+            hits.Add(new Hit
             {
-                var pa = a.PointToScreen(Point.Empty);
-                var pb = b.PointToScreen(Point.Empty);
-                return pa.Y != pb.Y ? pa.Y.CompareTo(pb.Y) : pa.X.CompareTo(pb.X);
+                R = r,
+                Hand = row.Kind != RowKind.Info,
+                OnPoint = ev =>
+                {
+                    if (focus != idx) { focus = idx; sounds.Play("move"); }
+                    float px = ev.X / scale, py = ev.Y / scale;
+                    bool stepper = row.Kind == RowKind.Choice || row.Kind == RowKind.Number;
+                    if (stepper && pill.Contains(px, py) && px < pill.Left + pill.Width / 2) ChangeFocused(-1);
+                    else if (row.Kind != RowKind.Info) ActivateFocused();
+                    Invalidate();
+                },
             });
-            var buttons = new List<Control>();
-            Collect(bottom, buttons);
-            buttons.Sort((a, b) => a.Left.CompareTo(b.Left));
-            list.AddRange(buttons);
-            return list;
         }
 
-        static void Collect(Control parent, List<Control> list)
+        /// <summary>Quiet line above the footer: game found (path shortened in the middle, tooltip) · controller · version.</summary>
+        void DrawStatusLine(Graphics g, float cl, float cw)
         {
-            foreach (Control c in parent.Controls)
+            var f = Theme.Display(9f, FontStyle.Regular);
+            float y = H - 84 - 16;
+            var dim = Color.FromArgb(168, 255, 255, 255);
+            var dot = Color.FromArgb(204, 140, 210, 110);
+            var off = Color.FromArgb(120, 255, 255, 255);
+            var bad = Color.FromArgb(230, 255, 120, 100);
+
+            string padText = activePadKind == PadKind.Xbox ? T.Get("c_xbox") : activePadKind == PadKind.PlayStation ? T.Get("c_ps") : T.Get("c_none");
+            string ver = pendingUpdate != null ? T.Format("i_upd_avail", pendingUpdate.Version)
+                : updateChecked ? T.Get("st_latest") : T.Get("i_upd_idle");
+            string warning = Warning();
+            string found = warning ?? T.Get("st_found");
+
+            float wFound = g.MeasureString(found + " ", f).Width;
+            float wPad = 13 + g.MeasureString(padText, f).Width;
+            float wVer = 13 + g.MeasureString(ver, f).Width;
+            float gap = 22;
+            float pathW = cw - (13 + wFound) - wPad - wVer - gap * 2;
+
+            float x = cl;
+            BladeCanvas.DrawDot(g, x, y, warning != null ? bad : dot);
+            using (var b = new SolidBrush(dim)) g.DrawString(found, f, b, x + 13, y);
+            x += 13 + wFound;
+            if (warning == null)
             {
-                if (!c.Visible || !c.Enabled)
-                    continue;
-                if (c is RetroButton || c is CheckBox || c is RetroCombo || c is RetroSlider)
-                    list.Add(c);
-                else if (c.HasChildren)
-                    Collect(c, list);
+                var flags = TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+                var pathSize = TextRenderer.MeasureText(g, dir, f, new Size(4000, 30), flags);
+                float pw = Math.Min(pathW, pathSize.Width / (g.DpiX / 96f) + 2);
+                var rect = new RectangleF(x, y, Math.Max(20, pw), 18);
+                using (var pb = new SolidBrush(Color.FromArgb(115, 255, 255, 255)))
+                using (var fmt = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisPath })
+                    g.DrawString(dir, f, pb, rect, fmt);
+                hits.Add(new Hit { R = rect, Hand = false, Tip = T.Get("st_folder") + " " + dir });
+                x += rect.Width + gap;
+            }
+            else x += gap - 8;
+
+            BladeCanvas.DrawDot(g, x, y, activePadKind == PadKind.None ? off : dot);
+            using (var b = new SolidBrush(dim)) g.DrawString(padText, f, b, x + 13, y);
+            x += wPad + gap;
+            BladeCanvas.DrawDot(g, x, y, pendingUpdate != null ? Color.FromArgb(220, BladeCanvas.Accent) : dot);
+            using (var b = new SolidBrush(dim)) g.DrawString(ver, f, b, x + 13, y);
+            if (pendingUpdate != null)
+                hits.Add(new Hit { R = new RectangleF(x, y - 2, wVer, 20), OnClick = () => SelectPage(pages.Count - 1) });
+        }
+
+        /// <summary>A problem with the installation, shown instead of "Game found"; null if all is well.</summary>
+        string Warning()
+        {
+            if (!check.Ok) return T.Get("st_problem");
+            if (!File.Exists(Path.Combine(dir, @"Engine\dinput8.dll")) || !File.Exists(Path.Combine(dir, @"Engine\scripts\CoCHD.asi")))
+                return T.Get("st_notinstalled");
+            return null;
+        }
+
+        void DrawStartSide(Graphics g, float x, float right)
+        {
+            var r = new RectangleF(x, RowsTop, right - x, 52);
+            BladeCanvas.DrawBigButton(g, r, "start", T.Get("btn_play"), GlyphKind());
+            hits.Add(new Hit { R = r, OnClick = PlayNow });
+        }
+
+        void DrawInfoSide(Graphics g, float x, float right)
+        {
+            var r = new RectangleF(x, RowsTop, right - x, 66);
+            BladeCanvas.DrawGlass(g, r, 10);
+            var logo = new RectangleF(r.Left + 9, r.Top + 9, 48, 48);
+            if (labsLogo != null)
+            {
+                using (var clip = new GraphicsPath())
+                {
+                    clip.AddEllipse(logo);
+                    var st = g.Save();
+                    g.SetClip(clip, CombineMode.Intersect);
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(labsLogo, logo);
+                    g.Restore(st);
+                }
+            }
+            var tr = new RectangleF(logo.Right + 8, r.Top + 13, r.Right - logo.Right - 16, 20);
+            using (var fmt = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter })
+            {
+                using (var b = new SolidBrush(Color.White)) g.DrawString("BockwurstWilly Labs", Theme.Display(10.5f, FontStyle.Regular), b, tr, fmt);
+                using (var b = new SolidBrush(BladeCanvas.Rgb(0xe8d9bc))) g.DrawString("bockwurstwilly.github.io", Theme.Display(9f, FontStyle.Regular), b,
+                    new RectangleF(tr.X, tr.Y + 21, tr.Width, 18), fmt);
+            }
+            hits.Add(new Hit { R = r, OnClick = () => Updater.OpenPage("https://bockwurstwilly.github.io/"), Tip = "https://bockwurstwilly.github.io/" });
+        }
+
+        // ------------------------------------------------------------------ navigation
+
+        void SelectPage(int idx)
+        {
+            idx = Math.Max(0, Math.Min(pages.Count - 1, idx));
+            if (idx == cur) return;
+            CancelCapture();
+            int old = cur;
+            Bitmap leaving;
+            if (slideCache.TryGetValue(old, out leaving)) { leaving.Dispose(); slideCache.Remove(old); }   // its focus row is reset
+            cur = idx;
+            focus = 0;
+            for (int i = 0; i < pages.Count; i++)
+            {
+                if (i < cur) edgeX[i] = TargetEdge(i);
+                else if (i == cur && old > cur) edgeX[i] = TargetEdge(i);
+            }
+            sounds.Play("page");
+            lastChange = DateTime.UtcNow;
+            if (snapshotMode) { for (int i = 0; i < pages.Count; i++) edgeX[i] = TargetEdge(i); }
+            else { sliding = true; animTimer.Start(); }
+            Invalidate();
+        }
+
+        void OnAnimTick(object sender, EventArgs e)
+        {
+            bool moving = false;
+            for (int i = 0; i < pages.Count; i++)
+            {
+                float t = TargetEdge(i);
+                float d = t - edgeX[i];
+                if (Math.Abs(d) < 0.6f) edgeX[i] = t;
+                else { edgeX[i] += d * 0.3f; moving = true; }
+            }
+            if (!moving) { animTimer.Stop(); sliding = false; }
+            Invalidate();
+        }
+
+        void MoveFocus(int d)
+        {
+            if (capturing != null) return;
+            int n = pages[cur].Rows.Count;
+            if (n == 0) return;
+            int nf = Math.Max(0, Math.Min(n - 1, focus + d));
+            if (nf != focus) { focus = nf; sounds.Play("move"); Invalidate(); }
+        }
+
+        void ChangeFocused(int d)
+        {
+            if (capturing != null) return;
+            DropSlideCache();
+            var rows = pages[cur].Rows;
+            if (focus >= rows.Count) return;
+            var row = rows[focus];
+            if (row.Change == null) return;
+            row.Change(d);
+            sounds.Play(row.Kind == RowKind.Toggle ? "toggle" : "value");
+            Invalidate();
+        }
+
+        void ActivateFocused()
+        {
+            if (capturing != null) return;
+            DropSlideCache();
+            var rows = pages[cur].Rows;
+            if (focus >= rows.Count) return;
+            var row = rows[focus];
+            if (row.Activate != null) { sounds.Play("select"); row.Activate(); }
+            else ChangeFocused(+1);
+            Invalidate();
+        }
+
+        void CloseWithSound()
+        {
+            if (capturing != null) { CancelCapture(); return; }
+            sounds.Play("back");
+            Thread.Sleep(120);
+            Close();
+        }
+
+        // ------------------------------------------------------------------ key binding (inline)
+
+        [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+
+        void StartCapture(GameAction a)
+        {
+            capturing = a;
+            delDown = DateTime.MinValue;
+            ShowStatus(T.Get("keys_capture_hint"), 30);
+        }
+
+        void CancelCapture()
+        {
+            if (capturing == null) return;
+            capturing = null;
+            statusMessage = null;
+            Invalidate();
+        }
+
+        void FinishCapture(GameKey k)
+        {
+            DropSlideCache();
+            var a = capturing;
+            capturing = null;
+            statusMessage = null;
+            options.Assign(a, k);
+            sounds.Play("apply");
+            Invalidate();
+        }
+
+        /// <summary>DirectInput key code (set-1 scan code, extended keys with bit 7) for a key message.</summary>
+        static int ToDik(Keys vk, bool extended, int scan)
+        {
+            switch (vk)
+            {
+                case Keys.ShiftKey: return (GetAsyncKeyState(0xA1) & 0x8000) != 0 ? 0x36 : 0x2A;
+                case Keys.ControlKey: return (GetAsyncKeyState(0xA3) & 0x8000) != 0 ? 0x9D : 0x1D;
+                case Keys.Menu: return (GetAsyncKeyState(0xA5) & 0x8000) != 0 ? 0xB8 : 0x38;
+            }
+            if (scan == 0) scan = (int)MapVirtualKey((uint)vk, 0);
+            if (scan == 0 || scan > 0x7F) return 0;
+            return scan | (extended ? 0x80 : 0);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            lastChange = DateTime.UtcNow;
+            const int WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104;
+            if (capturing != null && (msg.Msg == WM_KEYDOWN || msg.Msg == WM_SYSKEYDOWN))
+            {
+                var vk = keyData & Keys.KeyCode;
+                if (vk == Keys.Escape) { CancelCapture(); return true; }
+                if (vk == Keys.Delete)
+                {
+                    if ((((long)msg.LParam >> 30) & 1) == 0) delDown = DateTime.UtcNow;   // first press, not auto-repeat
+                    return true;
+                }
+                int dik = ToDik(vk, ((long)msg.LParam & (1 << 24)) != 0, (int)(((long)msg.LParam >> 16) & 0xFF));
+                if (dik > 0) FinishCapture(GameKey.Key(dik));
+                return true;
+            }
+            switch (keyData)
+            {
+                case Keys.Up: MoveFocus(-1); return true;
+                case Keys.Down: MoveFocus(+1); return true;
+                case Keys.Left: ChangeFocused(-1); return true;
+                case Keys.Right: ChangeFocused(+1); return true;
+                case Keys.Enter:
+                case Keys.Space: ActivateFocused(); return true;
+                case Keys.PageUp:
+                case Keys.Q: SelectPage(cur - 1); return true;
+                case Keys.PageDown:
+                case Keys.E: SelectPage(cur + 1); return true;
+                case Keys.Escape: CloseWithSound(); return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        /// <summary>Del while capturing: released early binds Del itself, held for a second clears the binding.</summary>
+        void DelTick()
+        {
+            if (capturing == null || delDown == DateTime.MinValue) return;
+            if ((GetAsyncKeyState((int)Keys.Delete) & 0x8000) == 0) { delDown = DateTime.MinValue; FinishCapture(GameKey.Key(0xD3)); }
+            else if ((DateTime.UtcNow - delDown).TotalMilliseconds >= 1000) { delDown = DateTime.MinValue; FinishCapture(GameKey.None); }
+        }
+
+        Hit HitAt(Point pt)
+        {
+            var p = new PointF(pt.X / scale, pt.Y / scale);
+            for (int i = hits.Count - 1; i >= 0; i--)
+                if (hits[i].R.Contains(p) && (hits[i].OnClick != null || hits[i].OnPoint != null || hits[i].Tip != null))
+                    return hits[i];
+            return null;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (capturing != null)
+            {
+                switch (e.Button)
+                {
+                    case MouseButtons.Left: FinishCapture(GameKey.Button(GameKey.MouseLeft)); break;
+                    case MouseButtons.Right: FinishCapture(GameKey.Button(GameKey.MouseRight)); break;
+                    case MouseButtons.Middle: FinishCapture(GameKey.Button(GameKey.MouseMiddle)); break;
+                    case MouseButtons.XButton1: FinishCapture(GameKey.Button(GameKey.Mouse4)); break;
+                }
+                return;
+            }
+            if (e.Button != MouseButtons.Left) return;
+            var h = HitAt(e.Location);
+            if (h == null) return;
+            if (h.OnPoint != null) h.OnPoint(e);
+            else if (h.OnClick != null) h.OnClick();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            var h = HitAt(e.Location);
+            Cursor = h != null && h.Hand && (h.OnClick != null || h.OnPoint != null) ? Cursors.Hand : Cursors.Default;
+            string t = h != null ? h.Tip : null;
+            if (t != shownTip)
+            {
+                shownTip = t;
+                if (t == null) tip.Hide(this);
+                else tip.Show(t, this, e.X + 12, e.Y + 22, 6000);
             }
         }
 
-        void FocusFirst()
+        protected override void OnMouseWheel(MouseEventArgs e)
         {
-            var ring = FocusRing();
-            if (ring.Count > 0)
-                ring[0].Focus();
+            base.OnMouseWheel(e);
+            if (capturing != null) { FinishCapture(GameKey.Button(e.Delta > 0 ? GameKey.WheelUp : GameKey.WheelDown)); return; }
+            if (wheelPage == null || wheelPage != pages[cur]) return;
+            MoveFocus(e.Delta > 0 ? -1 : 1);
         }
 
-        void MoveFocus(bool down)
-        {
-            var ring = FocusRing();
-            if (ring.Count == 0)
-                return;
-            int i = ring.IndexOf(ActiveLeaf());
-            if (i < 0)
-                i = down ? -1 : 0;
-            i = (i + (down ? 1 : -1) + ring.Count) % ring.Count;
-            ring[i].Focus();
-        }
+        // ------------------------------------------------------------------ controller
 
-        void Activate(Control c)
+        void OnPadTick(object sender, EventArgs e)
         {
-            var box = c as CheckBox;
-            if (box != null) { box.Checked = !box.Checked; return; }
-            var button = c as RetroButton;
-            if (button != null && button.Parent != null && navButtons.Contains(button)) { button.PerformClick(); FocusFirst(); return; }
-            if (button != null) { button.PerformClick(); return; }
-            var combo = c as RetroCombo;
-            if (combo != null && combo.Items.Count > 0) { combo.SelectedIndex = (combo.SelectedIndex + 1) % combo.Items.Count; return; }
-            if (c == null || !FocusRing().Contains(c))
-                FocusFirst();
-        }
-
-        void Adjust(Control c, int step)
-        {
-            var toggle = c as CheckBox;
-            if (toggle != null)
+            DelTick();
+            if (statusMessage != null && DateTime.UtcNow >= statusUntil)
             {
-                toggle.Checked = step > 0;
+                statusMessage = null;
+                DropSlideCache();
+                Invalidate();
+            }
+
+            var st = pads.Poll();
+            if (pads.Kind != activePadKind)
+            {
+                activePadKind = pads.Kind;
+                DropSlideCache();
+                Invalidate();
+            }
+            if (Form.ActiveForm != this)
+            {
+                prevButtons = st.Buttons;
                 return;
             }
-            var combo = c as RetroCombo;
-            if (combo != null)
+
+            ushort pressed = (ushort)(st.Buttons & ~prevButtons);
+            prevButtons = st.Buttons;
+            if (capturing != null)
             {
-                combo.Step(step);
+                // a key binding wants a keyboard key or mouse button; B on the pad cancels
+                if ((pressed & Pads.B) != 0) CancelCapture();
                 return;
             }
-            var slider = c as RetroSlider;
-            if (slider != null)
-            {
-                slider.Value += step * Math.Max(1, (slider.Maximum - slider.Minimum) / 30);
-                return;
-            }
-            // in the bottom row: left / right moves between the buttons
-            if (c is RetroButton && c.Parent == bottom)
-                MoveFocus(step > 0);
+
+            int ay = st.Has(Pads.DPadUp) || st.LY > 16000 ? -1 : (st.Has(Pads.DPadDown) || st.LY < -16000 ? 1 : 0);
+            int ax = st.Has(Pads.DPadLeft) || st.LX < -16000 ? -1 : (st.Has(Pads.DPadRight) || st.LX > 16000 ? 1 : 0);
+            bool moveY = (ay != 0 && ay != prevAxisY) || (ay != 0 && DateTime.UtcNow >= nextRepeat);
+            bool moveX = (ax != 0 && ax != prevAxisX) || (ax != 0 && DateTime.UtcNow >= nextRepeat);
+            if (ay != prevAxisY || ax != prevAxisX) nextRepeat = DateTime.UtcNow.AddMilliseconds(400);
+            else if (moveY || moveX) nextRepeat = DateTime.UtcNow.AddMilliseconds(110);
+            prevAxisY = ay;
+            prevAxisX = ax;
+
+            if ((pressed & Pads.LB) != 0) SelectPage(cur - 1);
+            if ((pressed & Pads.RB) != 0) SelectPage(cur + 1);
+            if ((pressed & Pads.Y) != 0) SaveAndApply();
+            if ((pressed & Pads.B) != 0) { CloseWithSound(); return; }
+            if ((pressed & Pads.Start) != 0) { PlayNow(); return; }
+            if (moveY) MoveFocus(ay);
+            if (moveX) ChangeFocused(ax);
+            if ((pressed & Pads.A) != 0) ActivateFocused();
+            if (pressed != 0 || moveX || moveY) lastChange = DateTime.UtcNow;
+            PrepareNeighbours();
         }
 
-        // ---- actions -------------------------------------------------------------------------------
+        PadKind GlyphKind()
+        {
+            if (s.Glyphs == "xbox") return PadKind.Xbox;
+            if (s.Glyphs == "ps") return PadKind.PlayStation;
+            return activePadKind != PadKind.None ? activePadKind : PadKind.Xbox;
+        }
 
-        bool SaveAll()
+        // ------------------------------------------------------------------ actions
+
+        void ShowStatus(string msg, int seconds = 4)
+        {
+            DropSlideCache();
+            statusMessage = msg;
+            statusUntil = DateTime.UtcNow.AddSeconds(seconds);
+            Invalidate();
+        }
+
+        bool Save(bool withMessages)
         {
             if (Game.IsRunning())
             {
-                MessageBox.Show(this, T.Get("err_running"), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (withMessages) MessageBox.Show(this, T.Get("err_running"), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
             try
             {
-                TakeValues();
                 s.Save();
-                options.Save();
+                if (options.Loaded) options.Save();
                 return true;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, T.Get("err_save", ex.Message), Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (withMessages) MessageBox.Show(this, T.Get("err_save", ex.Message), Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
         }
 
-        void Play()
+        void SaveAndApply()
         {
-            if (!SaveAll())
-                return;
+            if (!Save(true)) return;
+            sounds.Play("apply");
+            ShowStatus(T.Get("st_saved"));
+        }
+
+        public void PlayNow()
+        {
+            if (!Save(true)) return;
             try
             {
                 padTimer.Stop();
+                if (Opacity > 0) { sounds.Play("play"); Thread.Sleep(350); }
                 // The game needs the foreground at startup. Let it take it, and only close once its
                 // window is in front - closing earlier hands the focus to whatever window was before.
                 NativeMethods.AllowSetForegroundWindow(-1);
@@ -1027,7 +1141,7 @@ namespace CoCHD
                         break;
                     }
                     Application.DoEvents();
-                    System.Threading.Thread.Sleep(100);
+                    Thread.Sleep(100);
                 }
                 Close();
             }
@@ -1039,135 +1153,227 @@ namespace CoCHD
             }
         }
 
-        // a warning about the installation stays; everything else is a short confirmation
-        string warning = "";
-
-        void UpdateStatus()
+        /// <summary>Look for updates each time the launcher starts (if enabled), never with /snapshot.</summary>
+        void MaybeAutoCheckUpdate()
         {
-            if (!check.Ok)
-                warning = T.Get("st_problem");
-            else if (!File.Exists(Path.Combine(dir, @"Engine\dinput8.dll")) || !File.Exists(Path.Combine(dir, @"Engine\scripts\CoCHD.asi")))
-                warning = T.Get("st_notinstalled");
-            else
-                warning = "";
-            ShowWarning();
+            if (!s.UpdateCheck || snapshotMode || Opacity == 0) return;
+            CheckUpdatesAsync(true);
         }
 
-        void ShowWarning()
+        void OnUpdateAction()
         {
-            statusTimer.Stop();
-            status.Text = warning;
-            status.ForeColor = Theme.Warn;
+            if (updateBusy) return;
+            if (pendingUpdate != null)
+            {
+                if (!Updater.CanInstall(dir))
+                {
+                    Updater.OpenPage(pendingUpdate.PageUrl);
+                    return;
+                }
+                if (MessageBox.Show(this, T.Format("upd_confirm", pendingUpdate.Version), Text,
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                    return;
+                var info = pendingUpdate;
+                updateBusy = true;
+                DropSlideCache();
+                updateText = T.Get("i_upd_downloading");
+                Invalidate();
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try
+                    {
+                        var setup = Updater.Download(info);
+                        RunOnUi(() =>
+                        {
+                            Updater.StartSetup(setup, dir, T.Language);
+                            Close();
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        RunOnUi(() =>
+                        {
+                            updateBusy = false;
+                            updateText = T.Get("i_upd_err");
+                            Invalidate();
+                            MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        });
+                    }
+                });
+                return;
+            }
+            CheckUpdatesAsync(false);
         }
 
-        void SetStatus(string text, Color color)
+        void RunOnUi(Action a)
         {
-            status.Text = text;
-            status.ForeColor = color;
-            statusTimer.Stop();
-            statusTimer.Start();
+            try
+            {
+                if (!IsDisposed && IsHandleCreated) BeginInvoke(a);
+            }
+            catch (InvalidOperationException) { }
         }
+
+        void CheckUpdatesAsync(bool silent)
+        {
+            updateBusy = true;
+            DropSlideCache();
+            updateText = T.Get("i_upd_checking");
+            Invalidate();
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    var info = Updater.Check();
+                    RunOnUi(() =>
+                    {
+                        DropSlideCache();
+                        updateBusy = false;
+                        updateChecked = true;
+                        pendingUpdate = info;
+                        if (info != null)
+                        {
+                            updateText = Updater.CanInstall(dir) ? T.Format("btn_install_upd", info.Version) : T.Get("btn_open_rel");
+                            ShowStatus(T.Format("i_upd_avail", info.Version));
+                        }
+                        else updateText = T.Get("i_upd_latest");
+                        Invalidate();
+                    });
+                }
+                catch (Exception)
+                {
+                    RunOnUi(() =>
+                    {
+                        DropSlideCache();
+                        updateBusy = false;
+                        updateText = silent ? T.Get("btn_check_upd") : T.Get("i_upd_err");
+                        Invalidate();
+                    });
+                }
+            });
+        }
+
+        // ------------------------------------------------------------------ /bench
 
         /// <summary>
-        /// Renders every page to PNG files - the window content only, and as seen with a controller:
-        /// button hints at the bottom, the second row of each page lit.
+        /// Test switch: slides through every page like LB/RB and back, renders each animation frame off screen at the
+        /// given scale (as the window would) and returns the time per frame. The window timer runs every 15 ms.
         /// </summary>
+        public string Bench(float sc, bool cached)
+        {
+            renderScale = sc;
+            sounds.Enabled = false;
+            padTimer.Stop();
+            slideCacheOff = !cached;
+            DropSlideCache();
+            var times = new List<double>();
+            var sw = new Stopwatch();
+            int start = cur;
+            using (var bmp = new Bitmap((int)Math.Round(W * sc), (int)Math.Round(H * sc), PixelFormat.Format32bppPArgb))
+            {
+                bmp.SetResolution(96, 96);
+                var order = Enumerable.Range(1, pages.Count - 1).Concat(Enumerable.Range(0, pages.Count - 1).Reverse()).ToList();
+                foreach (var target in order)
+                {
+                    int old = cur;
+                    if (cached)
+                    {
+                        // what the quiet-time handler does while the user looks at a page (not timed)
+                        if (slideScale != renderScale) { DropSlideCache(); slideScale = renderScale; }
+                        foreach (var i in new[] { old + 1, old - 1 })
+                            if (i >= 0 && i < pages.Count && !slideCache.ContainsKey(i)) slideCache[i] = BuildSlideCache(i);
+                        for (int k = 0; k < pages.Count * 2; k++) PrepareOneStrip();
+                    }
+                    Bitmap leaving;
+                    if (slideCache.TryGetValue(old, out leaving)) { leaving.Dispose(); slideCache.Remove(old); }
+                    cur = target;
+                    focus = 0;
+                    for (int i = 0; i < pages.Count; i++)
+                        if (i < cur || (i == cur && old > cur)) edgeX[i] = TargetEdge(i);
+                    sliding = true;
+                    for (int frame = 0; frame < 60; frame++)
+                    {
+                        bool moving = false;
+                        for (int i = 0; i < pages.Count; i++)
+                        {
+                            float d = TargetEdge(i) - edgeX[i];
+                            if (Math.Abs(d) < 0.6f) edgeX[i] = TargetEdge(i); else { edgeX[i] += d * 0.3f; moving = true; }
+                        }
+                        sw.Restart();
+                        using (var g = Graphics.FromImage(bmp))
+                        {
+                            hits.Clear();
+                            g.ScaleTransform(sc, sc);
+                            Render(g);
+                        }
+                        sw.Stop();
+                        times.Add(sw.Elapsed.TotalMilliseconds);
+                        if (!moving) { sliding = false; break; }
+                    }
+                }
+            }
+            slideCacheOff = false;
+            DropSlideCache();
+            cur = start;
+            times.Sort();
+            return string.Format(CultureInfo.InvariantCulture,
+                "scale {0}, {1}: {2} frames, median {3:0.0} ms, 90 % {4:0.0} ms, max {5:0.0} ms (timer 15 ms)",
+                sc, cached ? "prepared pictures" : "full render", times.Count, times[times.Count / 2], times[times.Count * 9 / 10], times[times.Count - 1]);
+        }
+
+        // ------------------------------------------------------------------ /snapshot
+
+        /// <summary>Scale for /snapshot (1 = 100 %, 2 = 200 %); set by /scale=.</summary>
+        public float SnapshotScale = 1f;
+
+        /// <summary>Renders every page as PNG (window content only, no Windows frame) in controller view.</summary>
         public void Snapshot(string folder)
         {
-            snapshot = true;
-            padTimer.Stop();
+            renderScale = SnapshotScale;
             Directory.CreateDirectory(folder);
-            status.Text = "";
-            ActiveControl = null;
-            ShowPadHints(PadKind.Xbox);
-            UpdatePadStatus(PadKind.Xbox);
+            snapshotMode = true;
+            sounds.Enabled = false;
+            activePadKind = PadKind.Xbox;
+            updateChecked = true;
+            updateText = T.Get("i_upd_latest");
             for (int i = 0; i < pages.Count; i++)
             {
-                ShowPage(i);
-                var rows = new List<RowPanel>();
-                foreach (Control c in pages[i].Controls)
-                    if (c is RowPanel)
-                        rows.Add((RowPanel)c);
-                rows.Sort((a, b) => a.Top.CompareTo(b.Top));
-                foreach (var r in rows)
-                    r.Lit = false;
-                if (rows.Count > 1)
-                    rows[1].Lit = true;
-                Refresh();
-                using (var bmp = new Bitmap(Width, Height))
+                cur = i;
+                for (int k = 0; k < pages.Count; k++) edgeX[k] = TargetEdge(k);
+                focus = pages[i].Rows.Count > 1 ? 1 : 0;
+                pages[i].Scroll = 0;
+                using (var bmp = new Bitmap((int)Math.Round(W * renderScale), (int)Math.Round(H * renderScale), PixelFormat.Format32bppArgb))
                 {
-                    DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
-                    bmp.Save(Path.Combine(folder, "launcher_" + i + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                    bmp.SetResolution(96, 96);
+                    using (var g = Graphics.FromImage(bmp))
+                    {
+                        hits.Clear();
+                        g.ScaleTransform(renderScale, renderScale);
+                        Render(g);
+                    }
+                    bmp.Save(Path.Combine(folder, pages[i].Name + ".png"), ImageFormat.Png);
                 }
-                if (rows.Count > 1)
-                    rows[1].Lit = false;
             }
             Close();
         }
 
-        protected override void OnFormClosed(FormClosedEventArgs e)
+        protected override void Dispose(bool disposing)
         {
-            padTimer.Stop();
-            pads.Dispose();
-            if (banner != null)
-                banner.Dispose();
-            base.OnFormClosed(e);
-        }
-    }
-
-    /// <summary>Panel that paints without flicker (the page backgrounds are gradients and glass).</summary>
-    class DoubleBufferedPanel : Panel
-    {
-        public DoubleBufferedPanel()
-        {
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                     ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
-        }
-    }
-
-    /// <summary>A round gel button of the title bar (minimize, close) with its symbol; darker under the mouse.</summary>
-    class TitleDot : Control
-    {
-        public Theme.GelColors Colors;
-        public string Symbol;
-        bool hover;
-
-        public TitleDot()
-        {
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                     ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent;
-            Cursor = Cursors.Hand;
-            TabStop = false;
-        }
-
-        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            var r = Theme.Inner(this);
-            Theme.Gel(g, r, r.Height / 2f, Colors, Color.FromArgb(120, 0, 0, 0));
-            using (var p = new Pen(hover ? Color.FromArgb(240, 30, 12, 0) : Color.FromArgb(170, 50, 25, 0), Math.Max(1.5f, Theme.Scale * 1.6f)))
+            if (disposing)
             {
-                p.StartCap = p.EndCap = LineCap.Round;
-                float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, s = r.Width * 0.22f;
-                if (Symbol == "x")
-                {
-                    g.DrawLine(p, cx - s, cy - s, cx + s, cy + s);
-                    g.DrawLine(p, cx - s, cy + s, cx + s, cy - s);
-                }
-                else
-                    g.DrawLine(p, cx - s, cy, cx + s, cy);
+                padTimer.Stop(); padTimer.Dispose();
+                animTimer.Stop(); animTimer.Dispose();
+                pads.Dispose();
+                sounds.Dispose();
+                tip.Dispose();
+                if (labsLogo != null) labsLogo.Dispose();
+                if (backBuffer != null) backBuffer.Dispose();
+                if (canvas.Backdrop != null) canvas.Backdrop.Dispose();
+                canvas.DropPreparedBackdrop();
+                DropSlideCache();
+                DropStripCache();
             }
+            base.Dispose(disposing);
         }
-    }
-
-    class Choice
-    {
-        public readonly string Value, Label;
-        public Choice(string value, string label) { Value = value; Label = label; }
-        public override string ToString() { return Label; }
     }
 }

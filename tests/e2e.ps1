@@ -56,8 +56,11 @@ try {
     "== launcher reads the installation"
     $snap = Join-Path $env:TEMP 'cochd_e2e_snap'
     if (Test-Path $snap) { Remove-Item $snap -Recurse -Force }
-    Start-Process "$GameCopy\Engine\CoCDCoTELauncher.exe" -ArgumentList "/snapshot=$snap" -Wait
-    Check ((Get-ChildItem $snap -Filter 'launcher_*.png').Count -eq 6) 'launcher renders all pages from the installed copy'
+    Start-Process "$GameCopy\Engine\CoCDCoTELauncher.exe" -ArgumentList "/dir=`"$GameCopy`"", "/snapshot=`"$snap`"" -Wait
+    Check ((Get-ChildItem $snap -Filter '*.png').Count -eq 7) 'launcher renders all 7 pages from the installed copy'
+    Check (Test-Path "$GameCopy\_HDPatch\coc-hd.ico") 'HD icon built from the game'
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut("$GameCopy\Call of Cthulhu - HD Launcher.lnk")
+    Check ($lnk.IconLocation -like '*coc-hd.ico*') "shortcut uses the HD icon ($($lnk.IconLocation))"
 
     "== update keeps settings"
     (Get-Content "$GameCopy\Engine\scripts\CoCHD.ini") -replace '^Sens=.*', 'Sens=4.2' | Set-Content "$GameCopy\Engine\scripts\CoCHD.ini"

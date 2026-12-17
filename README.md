@@ -5,7 +5,7 @@ One setup, and the game runs at your monitor's resolution, survives Alt+Tab and 
 
 *Inoffizieller HD-Patch mit Launcher für die GOG-Version – deutsche Kurzfassung unten.*
 
-![Launcher](docs/launcher_graphics.png)
+![Launcher](docs/launcher_start.png)
 
 ## What it does
 
@@ -21,9 +21,12 @@ One setup, and the game runs at your monitor's resolution, survives Alt+Tab and 
 | Controller | Xbox controllers and PlayStation controllers (DualShock 4, DualSense – read directly over USB or Bluetooth, no Steam or DS4Windows needed), translated into your key bindings. Default layout as in the Xbox version's manual; analog walking speed and any walking direction; d-pad navigates the menus |
 | Sound | FMOD Ex mixes everything in software, without EAX or hardware 3D – the patch deliberately adds nothing |
 | Game | skip the logo videos (story videos stay), subtitles, game language |
-| Launcher | English or German (follows Windows, switchable under About); usable with a controller – d-pad/stick select and change, A switches, LB/RB change the page, Y applies, Start plays |
+| Launcher | pages that slide like blades (Start, Graphics, Sound, Mouse & Keyboard, Controller, Game, Info), usable with mouse, keyboard or a controller – d-pad/stick select and change, A switches, LB/RB change the page, Y applies, B closes, Start plays; key bindings right in the list; English or German (follows Windows, switchable under Info); menu sounds; update check at start (can be switched off); sharp at 150/200 % |
+| Look | gaslight colours; behind the pages the painting of the original launcher, read from your own installation; the setup builds the shortcut icon from the game's GOG icon (no game artwork in this repository or the download) |
 
 ![Controller](docs/launcher_controller.png)
+
+![Setup](docs/setup.png)
 
 Full player documentation (German and English): [README.txt](README.txt) – also included in the download.
 
@@ -56,10 +59,13 @@ Requirements:
 
 - Windows 10/11, Windows PowerShell 5.1
 - Visual Studio 2022 Build Tools with "Desktop development with C++" (MSVC x86 for `CoCHD.asi`)
-- .NET Framework 4.x (part of Windows; `csc.exe` for C# 7.3)
+- .NET Framework 4.x (part of Windows; the C# parts are plain C# 5 and build with its `csc.exe`)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
+# without the MSVC build tools (CoCHD.asi unchanged): use an already built CoCHD.asi
+powershell -ExecutionPolicy Bypass -File build.ps1 -Asi <path\to\CoCHD.asi>
+# -Dev enables the test hooks COCHD_FAKEPAD / COCHD_UPDATE_URL
 ```
 
 Output:
@@ -87,17 +93,19 @@ In-game tests (they take over mouse and keyboard – only when the PC is free):
 - `tools\fakepad\padsession.ps1 -Scenario speed|direction`, `menunav.ps1` – controller tests with a simulated pad (the test `xinput1_4.dll` is removed afterwards)
 
 `CoCHD.asi` writes its measurements to `Engine\scripts\CoCHD.log` with `[Debug] Log=1`.
-Launcher switches for tests: `/snapshot=<folder>`, `/keys=modern|original`, `/lang=en|de`. Setup: `/install /silent /dir="<game folder>"`, `/uninstall /silent`.
+Launcher switches for tests: `/dir=<game folder>`, `/snapshot=<folder> [/scale=2]` (every page as PNG, also at 200 %), `/bench=<file>` (time per frame while the pages slide), `/sounds=<folder>` (menu sounds as WAV), `/keys=modern|original`, `/lang=en|de`, `/nobackdrop`. Setup: `/install /silent /dir="<game folder>"`, `/uninstall /silent`, `/snapshot=<folder>`, `/makeicon=<file.ico>`.
 
 ## Layout
 
 ```
 src/asi/        CoCHD.asi – resolution, fullscreen, frame rate, mouse, controller, gamma, film grain (C, MSVC x86)
                 sony_pad.h – DualShock 4 / DualSense input reports
-src/common/     shared by launcher and setup: game detection, settings, key bindings, texts (DE/EN), theme
-src/launcher/   CoCDCoTELauncher.exe – the HD launcher
+src/common/     shared by launcher and setup: game detection, settings, key bindings, texts (DE/EN), pictures read
+                from the game at runtime (GameArt), HD icon (IconArt)
+src/ui/         the blade look shared by launcher and setup, button glyphs, menu sounds, controllers
+src/launcher/   CoCDCoTELauncher.exe – the HD launcher, update check
 src/setup/      CoCHD_Setup.exe – install, update, uninstall
-src/res/        logos
+src/res/        BockwurstWilly Labs logo
 payload/        third-party files for the game folder (unchanged) and their licenses
 tests/          end-to-end test, PlayStation parser test
 tools/          in-game tests, simulated pad
@@ -131,7 +139,7 @@ Details and versions: [THIRD-PARTY.txt](THIRD-PARTY.txt).
 as long as the `Required Notice` line (credit to BockwurstWilly with the link) stays with every copy.
 Commercial use – selling, paid bundles, ad-financed download portals – only by arrangement: contact me via GitHub.
 
-Third-party files in `payload/` keep their own licenses (see [THIRD-PARTY.txt](THIRD-PARTY.txt)). The logos in `src/res/` belong to their owners.
+Third-party files in `payload/` keep their own licenses (see [THIRD-PARTY.txt](THIRD-PARTY.txt)).
 
 Call of Cthulhu: Dark Corners of the Earth © 2005 Bethesda Softworks LLC. Unofficial fan project; contains no game files.
 
@@ -143,4 +151,4 @@ Inoffizieller HD-Patch mit eigenem Launcher für die GOG-Version von *Call of Ct
 
 Lizenz: PolyForm Noncommercial 1.0.0 – frei nutzen, weitergeben und verändern, aber nicht kommerziell; der Hinweis auf BockwurstWilly muss bleiben. Kommerzielle Nutzung nur nach Absprache.
 
-Made by BockwurstWilly using Claude
+Made by BockwurstWilly using generative AI

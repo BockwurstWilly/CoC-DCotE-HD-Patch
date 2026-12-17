@@ -1,6 +1,9 @@
 # Builds the Call of Cthulhu: Dark Corners of the Earth HD Patch: CoCHD.asi (MSVC x86),
 # CoCDCoTELauncher.exe (the new launcher) and CoCHD_Setup.exe (C#, .NET Framework 4).
 # Output: out\CoCHD_Setup.exe (single file, everything embedded) and out\release\ (package for upload)
+# -Dev: defines DEBUG for the C# parts (enables the COCHD_FAKEPAD / COCHD_UPDATE_URL test hooks)
+# -Asi <file>: use an already built CoCHD.asi (PC without the MSVC build tools; the asi source must be unchanged)
+param([switch] $Dev, [string] $Asi)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $src = Join-Path $root 'src'
@@ -12,6 +15,8 @@ New-Item -ItemType Directory -Force $obj | Out-Null
 $vcvars = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars32.bat'
 $csc = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
 $fw = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319'
+# the C# parts are plain C# 5: without the VS build tools the csc.exe of the .NET Framework does it
+if (-not (Test-Path $csc)) { $csc = "$fw\csc.exe" }
 
 function Invoke-Checked([string]$what, [scriptblock]$cmd) {
     & $cmd
@@ -20,32 +25,51 @@ function Invoke-Checked([string]$what, [scriptblock]$cmd) {
 
 # --- CoCHD.asi ----------------------------------------------------------------------------------
 Write-Host '== CoCHD.asi'
+if ($Asi) {
+    Copy-Item $Asi (Join-Path $obj 'CoCHD.asi') -Force
+    Write-Host "   (prebuilt: $Asi)"
+} elseif (-not (Test-Path $vcvars)) {
+    throw "MSVC build tools not found ($vcvars) - install them or pass -Asi <prebuilt CoCHD.asi>"
+} else {
 Invoke-Checked 'CoCHD.asi' {
     cmd /c "call `"$vcvars`" >nul 2>nul && cd /d `"$obj`" && rc /nologo /fo cochd.res `"$src\asi\cochd.rc`" && cl /nologo /W3 /WX /O1 /LD /GS- /MT /D_CRT_SECURE_NO_WARNINGS `"$src\asi\cochd.c`" cochd.res /link winmm.lib user32.lib kernel32.lib shell32.lib setupapi.lib hid.lib /OUT:CoCHD.asi"
 }
+}
 
-# --- icon (generated, so the package carries no game artwork): an elder sign on dark green ------
-$ico = Join-Path $obj 'cochd.ico'
+# --- icon (own drawing, so the exe carries no game artwork): a gold elder sign with a flame-eye in a dark
+# bronze medallion. The setup replaces it on shortcuts with an icon built from the player's own game (IconArt.cs).
+$ico = Join-Path $obj 'coc-hd.ico'
 Add-Type -AssemblyName System.Drawing
 $frames = foreach ($size in 256, 48, 32, 16) {
     $bmp = New-Object System.Drawing.Bitmap $size, $size
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = 'AntiAlias'
-    $g.Clear([System.Drawing.Color]::FromArgb(255, 14, 24, 21))
+    $g.Clear([System.Drawing.Color]::Transparent)
     $c = $size / 2.0
-    $brass = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 196, 160, 96)), ([Math]::Max(1.2, $size / 18))
-    # five-pointed star
-    $pts = for ($i = 0; $i -lt 5; $i++) {
-        $a = -[Math]::PI / 2 + $i * 4 * [Math]::PI / 5
-        New-Object System.Drawing.PointF ([float]($c + [Math]::Cos($a) * $size * 0.40)), ([float]($c + [Math]::Sin($a) * $size * 0.40))
+    $rim = [Math]::Max(1.5, $size * 0.05)
+    $disc = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $disc.AddEllipse([float]0.5, [float]0.5, [float]($size - 1), [float]($size - 1))
+    $pg = New-Object System.Drawing.Drawing2D.PathGradientBrush $disc
+    $pg.CenterColor = [System.Drawing.Color]::FromArgb(255, 58, 46, 28)
+    $pg.SurroundColors = [System.Drawing.Color[]]@([System.Drawing.Color]::FromArgb(255, 8, 7, 5))
+    $g.FillPath($pg, $disc)
+    $ringPen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 150, 108, 48)), $rim
+    $g.DrawEllipse($ringPen, [float]($rim / 2 + 0.5), [float]($rim / 2 + 0.5), [float]($size - $rim - 1), [float]($size - $rim - 1))
+    # filled five-pointed star
+    $pts = for ($i = 0; $i -lt 10; $i++) {
+        $a = -[Math]::PI / 2 + $i * [Math]::PI / 5
+        $r = if ($i % 2) { $size * 0.165 } else { $size * 0.37 }
+        New-Object System.Drawing.PointF ([float]($c + [Math]::Cos($a) * $r)), ([float]($c + $size * 0.03 + [Math]::Sin($a) * $r))
     }
-    $g.DrawPolygon($brass, [System.Drawing.PointF[]]$pts)
-    # the flame-eye in the middle
-    $green = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 112, 176, 146))
-    $r = $size * 0.09
-    $g.FillEllipse($green, [float]($c - $r), [float]($c - $r * 1.6), [float]($r * 2), [float]($r * 3.2))
-    $edge = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 70, 84, 72)), ([Math]::Max(1, $size / 32))
-    $g.DrawRectangle($edge, 0, 0, $size - 1, $size - 1)
+    $gold = New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.PointF 0, ([float]($size * 0.12))), (New-Object System.Drawing.PointF 0, ([float]($size * 0.85))), ([System.Drawing.Color]::FromArgb(255, 246, 222, 152)), ([System.Drawing.Color]::FromArgb(255, 150, 100, 34))
+    $g.FillPolygon($gold, [System.Drawing.PointF[]]$pts)
+    $edge = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 28, 16, 4)), ([Math]::Max(1, $size / 48))
+    $g.DrawPolygon($edge, [System.Drawing.PointF[]]$pts)
+    # the flame-eye
+    $ew = $size * 0.12; $eh = $size * 0.06; $ey = $c + $size * 0.05
+    $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 18, 10, 3))), [float]($c - $ew), [float]($ey - $eh), [float]($ew * 2), [float]($eh * 2))
+    $er = [Math]::Max(1, $eh * 0.9)
+    $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 255, 180, 60))), [float]($c - $er), [float]($ey - $er), [float]($er * 2), [float]($er * 2))
     $g.Dispose()
     $ms = New-Object IO.MemoryStream
     $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -66,11 +90,13 @@ foreach ($f in $frames) { $w.Write($f[1]) }
 $w.Close()
 
 # --- C# ---------------------------------------------------------------------------------------
-$refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'Microsoft.CSharp.dll') |
+$refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'Microsoft.CSharp.dll', 'System.Web.Extensions.dll') |
     ForEach-Object { "/reference:$fw\$_" }
-$common = Get-ChildItem "$src\common\*.cs" | ForEach-Object { $_.FullName }
-$cscBase = @('/nologo', '/target:winexe', '/optimize+', '/warnaserror+', '/platform:anycpu', '/langversion:7.3',
-             "/win32manifest:$src\app.manifest", "/win32icon:$ico", '/utf8output') + $refs
+$common = (Get-ChildItem "$src\common\*.cs", "$src\ui\*.cs") | ForEach-Object { $_.FullName }
+$cscBase = @('/nologo', '/target:winexe', '/optimize+', '/warnaserror+', '/platform:anycpu', '/codepage:65001',
+             "/win32manifest:$src\app.manifest", "/win32icon:$ico", '/utf8output',
+             "/resource:$ico,coc-hd.ico", "/resource:$src\res\labs.png,labs.png") + $refs
+if ($Dev) { $cscBase += '/define:DEBUG' }
 
 Write-Host '== CoCDCoTELauncher.exe'
 $launcher = Join-Path $obj 'CoCDCoTELauncher.exe'

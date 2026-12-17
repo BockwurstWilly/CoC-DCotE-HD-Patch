@@ -20,7 +20,7 @@ namespace CoCHD
     /// <summary>Install / uninstall. Every step logs; any exception aborts before the next step.</summary>
     class Installer
     {
-        public const string PatchDir = "_HDPatch";
+        public const string PatchDir = Game.PatchDir;
         public const string SetupCopy = "CoCHD_Setup.exe";
         const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\CoCDCotEHDPatch";
         public const string ShortcutName = "Call of Cthulhu - HD Launcher.lnk";
@@ -43,6 +43,18 @@ namespace CoCHD
         readonly Action<string> log;
         public Installer(Action<string> log) { this.log = log; }
 
+        /// <summary>Optional progress report for the setup window: text key of the step and 0..1.</summary>
+        public Action<string, float> Progress;
+        void Step(string key, float f) { if (Progress != null) Progress(key, f); }
+
+        /// <summary>Version of the HD patch registered for this folder (Apps &amp; Features entry), or null.</summary>
+        public static string InstalledVersion(string dir)
+        {
+            if (!IsInstalled(dir)) return null;
+            using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey))
+                return k != null && IsInside(k.GetValue("InstallLocation") as string, dir) ? k.GetValue("DisplayVersion") as string : null;
+        }
+
         public static bool IsInstalled(string dir)
         {
             return dir != null && Directory.Exists(Path.Combine(dir, Game.BackupDir)) &&
@@ -59,6 +71,7 @@ namespace CoCHD
             if (!check.Ok)
                 throw new InvalidOperationException(T.Get("err_check") + "\n" + string.Join("\n", check.Problems));
             bool update = IsInstalled(dir);
+            Step("su_step_files", 0.1f);
 
             // 1. back up the GOG originals (only once: on an update the backup already holds them)
             var backup = Path.Combine(dir, Game.BackupDir);
@@ -95,6 +108,7 @@ namespace CoCHD
                 log(T.Get("log_copy", rel));
             }
 
+            Step("su_step_files", 0.6f);
             // 3. Large Address Aware: one header bit of the exe (the original is in the backup)
             var exe = Path.Combine(dir, Game.Exe);
             var bytes = File.ReadAllBytes(exe);
@@ -134,7 +148,8 @@ namespace CoCHD
                 log(T.Get("log_intro"));
             }
 
-            // 6. uninstaller copy, shortcuts, Apps & Features entry
+            // 6. uninstaller copy, HD icon, shortcuts, Apps & Features entry
+            Step("su_step_setup", 0.8f);
             var self = Assembly.GetExecutingAssembly().Location;
             var copy = Path.Combine(dir, PatchDir, SetupCopy);
             Directory.CreateDirectory(Path.GetDirectoryName(copy));
@@ -142,6 +157,13 @@ namespace CoCHD
                 File.Copy(self, copy, true);
             var launcher = Path.Combine(dir, Game.LauncherExe);
             var icon = Path.Combine(dir, Game.Exe);
+            // the HD icon is built from the player's own game (GOG icon / original launcher painting) - never shipped
+            var hdIco = Path.Combine(dir, PatchDir, IconArt.IconFile);
+            try
+            {
+                if (IconArt.CreateFromGame(dir, hdIco)) { icon = hdIco; log(T.Get("log_icon")); }
+            }
+            catch (Exception ex) { log("Icon: " + ex.Message); }
             var engine = Path.Combine(dir, Game.EngineDir);
             Shortcut.Create(Path.Combine(dir, ShortcutName), launcher, engine, icon);
             if (o.StartMenuShortcut)
@@ -153,6 +175,7 @@ namespace CoCHD
                 Shortcut.Create(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), ShortcutName), launcher, engine, icon);
             log(T.Get("log_shortcuts"));
             Register(dir);
+            Step("su_step_setup", 1f);
             log(T.Get("log_done"));
         }
 
@@ -179,7 +202,8 @@ namespace CoCHD
                 k.SetValue("DisplayVersion", Version.Text);
                 k.SetValue("Publisher", "BockwurstWilly");
                 k.SetValue("InstallLocation", dir);
-                k.SetValue("DisplayIcon", Path.Combine(dir, Game.Exe));
+                var hdIco = Path.Combine(dir, PatchDir, IconArt.IconFile);
+                k.SetValue("DisplayIcon", File.Exists(hdIco) ? hdIco : Path.Combine(dir, Game.Exe));
                 k.SetValue("UninstallString", "\"" + Path.Combine(dir, PatchDir, SetupCopy) + "\" /uninstall");
                 k.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
@@ -197,6 +221,7 @@ namespace CoCHD
             if (!IsInstalled(dir))
                 throw new InvalidOperationException(T.Get("err_nobackup"));
 
+            Step("su_step_remove", 0.2f);
             // intro videos come back first: they live in the backup folder
             PatchSettings.SetIntrosHidden(dir, false);
             foreach (var name in Added)
@@ -232,6 +257,7 @@ namespace CoCHD
             }
             if (RegisteredFor(dir))
                 Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
+            Step("su_step_remove", 1f);
             log(T.Get("log_uninstalled"));
         }
 

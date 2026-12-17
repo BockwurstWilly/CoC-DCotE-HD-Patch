@@ -5,7 +5,7 @@ namespace CoCHD
 {
     static class Version
     {
-        public const string Text = "1.3";
+        public const string Text = "1.4";
     }
 
     /// <summary>UI texts, German or English: the Windows display language, or the choice under Info.</summary>
@@ -45,6 +45,8 @@ namespace CoCHD
             return args.Length > 0 ? string.Format(s, args) : s;
         }
 
+        public static string Format(string key, params object[] args) { return Get(key, args); }
+
         static readonly Dictionary<string, string[]> Texts = new Dictionary<string, string[]>
         {
             // game check
@@ -53,14 +55,91 @@ namespace CoCHD
             { "chk_sig", new[] { "CoCMainWin32.exe ist eine unbekannte Spielversion ({0}-Code nicht gefunden) - benötigt wird die GOG-Version.", "CoCMainWin32.exe is an unknown game version ({0} code not found) - the GOG release is required." } },
             { "chk_unknown_build", new[] { "unbekannter Build, kompatibel", "unknown build, compatible" } },
 
+
+            // blade launcher
+            { "title", new[] { "Call of Cthulhu: Dark Corners of the Earth – HD Launcher", "Call of Cthulhu: Dark Corners of the Earth - HD Launcher" } },
+            { "credits", new[] { "Made by BockwurstWilly using generative AI", "Made by BockwurstWilly using generative AI" } },
+            { "nav_start", new[] { "Start", "Start" } },
+            { "on", new[] { "An", "On" } },
+            { "off", new[] { "Aus", "Off" } },
+            { "pad_page", new[] { "Seite", "Page" } },
+            { "pad_apply", new[] { "Übernehmen", "Apply" } },
+            { "pad_close", new[] { "Schließen", "Close" } },
+            { "pad_select", new[] { "Wählen", "Select" } },
+            { "st_found", new[] { "Spiel gefunden", "Game found" } },
+            { "st_folder", new[] { "Spielordner:", "Game folder:" } },
+            { "c_xbox", new[] { "Xbox-Controller verbunden", "Xbox controller connected" } },
+            { "c_ps", new[] { "PlayStation-Controller verbunden", "PlayStation controller connected" } },
+            { "c_none", new[] { "Kein Controller", "No controller" } },
+            { "c_glyphs", new[] { "Tastensymbole", "Button symbols" } },
+            { "c_glyphs_auto", new[] { "Automatisch", "Automatic" } },
+            { "st_latest", new[] { "Version aktuell", "Up to date" } },
+            { "i_upd_idle", new[] { "Version " + Version.Text, "Version " + Version.Text } },
+            { "i_upd_avail", new[] { "Update {0} verfügbar", "Update {0} available" } },
+            { "i_upd_auto", new[] { "Beim Start nach Updates suchen", "Check for updates at start" } },
+            { "i_upd_row", new[] { "Updates", "Updates" } },
+            { "i_upd_checking", new[] { "Suche …", "Checking …" } },
+            { "i_upd_latest", new[] { "Aktuell (v" + Version.Text + ")", "Up to date (v" + Version.Text + ")" } },
+            { "i_upd_err", new[] { "Keine Verbindung", "No connection" } },
+            { "i_upd_downloading", new[] { "Lade …", "Downloading …" } },
+            { "btn_check_upd", new[] { "Jetzt suchen", "Check now" } },
+            { "btn_install_upd", new[] { "Update {0} installieren", "Install update {0}" } },
+            { "btn_open_rel", new[] { "Release-Seite öffnen", "Open release page" } },
+            { "upd_confirm", new[] { "Update {0} herunterladen und installieren?\nDer Launcher schließt sich dafür kurz.", "Download and install update {0}?\nThe launcher closes for a moment." } },
+            { "upd_noasset", new[] { "Das Release enthält kein Setup.", "The release has no setup." } },
+            { "upd_nosha", new[] { "Keine Prüfsumme gefunden – Update abgebrochen.", "No checksum found - update cancelled." } },
+            { "upd_badsha", new[] { "Prüfsumme falsch – Update abgebrochen.", "Checksum mismatch - update cancelled." } },
+            { "s_sounds", new[] { "Menütöne", "Menu sounds" } },
+            { "act_open", new[] { "Öffnen", "Open" } },
+            { "act_remove", new[] { "Entfernen …", "Remove …" } },
+            { "info_uninstall_row", new[] { "HD-Patch entfernen", "Remove HD patch" } },
+            { "info_open_row", new[] { "Spielordner öffnen", "Open game folder" } },
+            { "info_readme_row", new[] { "Liesmich öffnen", "Open readme" } },
+            { "i_patch", new[] { "CoC DCotE HD {0} von BockwurstWilly · Lizenz: PolyForm Noncommercial 1.0.0", "CoC DCotE HD {0} by BockwurstWilly · License: PolyForm Noncommercial 1.0.0" } },
+            { "i_thirdparty", new[] { "Widescreen Fix und Ultimate ASI Loader von ThirteenAG (MIT)", "Widescreen Fix and Ultimate ASI Loader by ThirteenAG (MIT)" } },
+            { "au_open_row", new[] { "Windows-Sound", "Windows sound" } },
+            { "mo_sens_off", new[] { "wie im Spiel", "as in the game" } },
+            { "keys_preset", new[] { "Vorgabe übernehmen", "Apply preset" } },
+            { "keys_capture", new[] { "Taste drücken …", "Press a key …" } },
+            { "keys_capture_hint", new[] { "Taste, Maustaste oder Rad · Esc = Abbrechen · Entf halten = Löschen", "Key, mouse button or wheel · Esc = cancel · hold Del = clear" } },
+            { "ga_saves_row", new[] { "Spielstände", "Savegames" } },
+
+            // blade setup
+            { "su_page", new[] { "Setup", "Setup" } },
+            { "su_log", new[] { "Protokoll", "Log" } },
+            { "su_dir", new[] { "Spielordner", "Game folder" } },
+            { "su_change", new[] { "Ändern …", "Change …" } },
+            { "su_laa_row", new[] { "Large Address Aware (4 GB)", "Large Address Aware (4 GB)" } },
+            { "su_intro_row", new[] { "Intros überspringen", "Skip intros" } },
+            { "su_remove_btn", new[] { "HD-Patch entfernen …", "Remove HD patch …" } },
+            { "su_title_done", new[] { "Fertig", "Done" } },
+            { "su_title_removed", new[] { "Entfernt", "Removed" } },
+            { "su_title_failed", new[] { "Fehler", "Error" } },
+            { "su_done_install", new[] { "HD-Patch {0} installiert.", "HD patch {0} installed." } },
+            { "su_done_update", new[] { "HD-Patch auf {0} aktualisiert.", "HD patch updated to {0}." } },
+            { "su_done_play", new[] { "Start über „Call of Cthulhu - HD Launcher“ oder wie gewohnt über GOG Galaxy.", "Start with \"Call of Cthulhu - HD Launcher\" or from GOG Galaxy as usual." } },
+            { "su_open_launcher", new[] { "LAUNCHER", "LAUNCHER" } },
+            { "su_back", new[] { "ZURÜCK", "BACK" } },
+            { "su_log_empty", new[] { "Noch nichts geschehen.", "Nothing done yet." } },
+            { "su_st_nogame", new[] { "Spiel nicht gefunden", "Game not found" } },
+            { "su_st_invalid", new[] { "Kein passendes Spiel in", "No matching game in" } },
+            { "su_st_same", new[] { "HD-Patch {0} installiert", "HD patch {0} installed" } },
+            { "su_st_update", new[] { "Update {0} → {1}", "Update {0} → {1}" } },
+            { "su_st_new", new[] { "Neue Installation", "New installation" } },
+            { "su_step_check", new[] { "Prüfe die Spieldateien …", "Checking the game files …" } },
+            { "su_step_files", new[] { "Kopiere die Dateien …", "Copying the files …" } },
+            { "su_step_setup", new[] { "Richte Verknüpfungen ein …", "Setting up shortcuts …" } },
+            { "su_step_remove", new[] { "Stelle die Originaldateien her …", "Restoring the original files …" } },
+            { "log_icon", new[] { "Symbol aus dem Spiel erstellt", "Icon made from the game" } },
+
             // launcher frame
             { "nav_gfx", new[] { "Grafik", "Graphics" } },
             { "nav_audio", new[] { "Ton", "Sound" } },
             { "nav_mouse", new[] { "Maus & Tastatur", "Mouse & Keyboard" } },
             { "nav_pad", new[] { "Controller", "Controller" } },
             { "nav_game", new[] { "Spiel", "Game" } },
-            { "nav_info", new[] { "Info", "About" } },
-            { "motto", new[] { "„Was ewig liegt,\nist nicht tot\u00A0…“", "\"That is not dead\nwhich can eternal lie\u00A0…\"" } },
+            { "nav_info", new[] { "Info", "Info" } },
+            { "motto", new[] { "„Was ewig liegt, ist nicht tot\u00A0…“", "\"That is not dead which can eternal lie\u00A0…\"" } },
             { "btn_play", new[] { "SPIELEN", "PLAY" } },
             { "btn_apply", new[] { "Übernehmen", "Apply" } },
             { "btn_close", new[] { "Schließen", "Close" } },

@@ -1,4 +1,4 @@
-Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.3
+Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.4
 ================================================================
 
 DEUTSCH
@@ -11,10 +11,17 @@ Installation
   (Desktop / Startmenü) oder wie gewohnt über GOG Galaxy starten - der Patch ist immer aktiv.
   Der neue Launcher ersetzt den Original-Launcher (CoCDCoTELauncher.exe, wird gesichert); auch
   der GOG-Galaxy-Eintrag "Settings" öffnet ihn.
-  Der Launcher lässt sich auch mit dem Controller bedienen: Steuerkreuz/Stick wählt und ändert,
-  A schaltet, LB/RB wechselt die Seite, Y übernimmt, Start spielt.
+  Der Launcher zeigt seine Seiten als Blätter (Start, Grafik, Ton, Maus & Tastatur, Controller,
+  Spiel, Info). Bedienung mit Maus, Tastatur oder Controller: Steuerkreuz/Stick bzw. Pfeiltasten
+  wählen und ändern, A/Enter schaltet, LB/RB bzw. Bild auf/ab wechselt die Seite, Y übernimmt,
+  B/Esc schließt, Start spielt. Tasten belegen: unter Maus & Tastatur eine Aktion wählen, A/Enter,
+  dann die Taste drücken (Esc bricht ab, Entf gedrückt halten löscht die Belegung).
+  Hinter den Seiten erscheint blass das Bild des Original-Launchers; das Symbol der Verknüpfungen
+  baut das Setup aus dem GOG-Symbol des Spiels - beides wird aus der eigenen Installation gelesen.
+  Updates: Der Launcher fragt bei jedem Start bei GitHub nach einer neuen Version (abschaltbar unter
+  Info). Ein Update wird nur nach Rückfrage geladen und per SHA-256 geprüft installiert.
   Deinstallation: Startmenü "Call of Cthulhu - HD Patch entfernen", Launcher -> Info ->
-  "HD-Patch deinstallieren", Windows "Apps & Features" oder das Setup erneut starten. Alle
+  "HD-Patch entfernen", Windows "Apps & Features" oder das Setup erneut starten. Alle
   Originaldateien werden wiederhergestellt; Spielstände und Einstellungen bleiben erhalten.
 
 Grafik
@@ -97,8 +104,15 @@ ENGLISH
 For the GOG release on Windows 10/11. Run CoCHD_Setup.exe: it finds the game, checks the files
 and installs. Start the game with "Call of Cthulhu - HD Launcher" or from GOG Galaxy as usual;
 the patch is active either way. The new launcher replaces CoCDCoTELauncher.exe (backed up), so
-GOG Galaxy's "Settings" entry opens it too. The launcher works with a controller too (d-pad/stick
-select and change, A switches, LB/RB change the page, Y applies, Start plays). Uninstall via
+GOG Galaxy's "Settings" entry opens it too. Its pages slide like blades (Start, Graphics, Sound,
+Mouse & Keyboard, Controller, Game, Info) and work with mouse, keyboard or a controller (d-pad /
+stick or arrows select and change, A/Enter switches, LB/RB or Page Up/Down change the page,
+Y applies, B/Esc closes, Start plays). To bind a key: pick the action under Mouse & Keyboard,
+press A/Enter, then the key (Esc cancels, holding Del clears the binding). Behind the pages the
+painting of the original launcher shows faintly; the setup builds the shortcut icon from the
+game's GOG icon - both are read from your own installation. The launcher asks GitHub for a new
+version on every start (can be switched off under Info); an update is only downloaded after you
+confirm it and is installed after a SHA-256 check. Uninstall via
 Windows "Apps & Features" (restores every original file, keeps savegames and settings).
 
 Graphics: automatic resolution from the monitor on every start (capped at 3276 px width, the
@@ -121,6 +135,12 @@ the pointer (the d-pad selects entries like the arrow keys), A confirms, Start g
 
 Versionen / versions
 --------------------
+  1.4  Launcher und Setup im Blade-Look (Seiten als Blätter, Gaslicht-Farben, Bild des
+       Original-Launchers im Hintergrund), Tastenbelegung direkt in der Liste, Menütöne,
+       Update-Suche beim Start, HD-Symbol aus dem GOG-Symbol des Spiels, scharf bei 150/200 % /
+       launcher and setup in the blade look (pages as blades, gaslight colours, the original
+       launcher's painting behind), key bindings right in the list, menu sounds, update check at
+       start, HD icon from the game's GOG icon, sharp at 150/200 %
   1.3  Neuer Launcher-Look (Gel und Glas), Launcher mit dem Controller bedienbar, An/Aus-Schalter /
        new launcher look (gel and glass), launcher usable with a controller, on/off switches
   1.2.2  Launcher und Setup ohne Fremdlogo / launcher and setup without a third-party logo

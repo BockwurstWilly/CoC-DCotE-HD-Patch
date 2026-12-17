@@ -8,7 +8,9 @@ namespace CoCHD
 {
     /// <summary>
     /// CoCHD_Setup.exe [/install | /uninstall] [/dir="..."] [/silent] [/nodesktop] [/nostartmenu] [/nolaa] [/intros]
-    /// Without /install or /uninstall the setup window opens.
+    ///                 [/lang=de|en] [/waitpid=&lt;pid&gt;] [/restart] [/snapshot=&lt;folder&gt; [/scale=2]]
+    /// Without /install or /uninstall the setup window opens. /waitpid waits for the launcher that started an update,
+    /// /restart opens the launcher again after a silent install, /snapshot renders the setup states as PNG (tests).
     /// </summary>
     static class Program
     {
@@ -34,8 +36,20 @@ namespace CoCHD
 
         static int Run(string[] args)
         {
+            BladeDpi.Enable();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            var lang = Arg(args, "/lang=");
+            if (lang != null) T.SetLanguage(lang);
+            int waitPid;
+            if (int.TryParse(Arg(args, "/waitpid=") ?? "", out waitPid))
+            {
+                try { using (var p = Process.GetProcessById(waitPid)) p.WaitForExit(15000); } catch (Exception) { }
+            }
+            // tests: /makeicon=<file.ico> builds the HD icon from the game in /dir= and exits
+            var makeIcon = Arg(args, "/makeicon=");
+            if (makeIcon != null)
+                return IconArt.CreateFromGame(Arg(args, "/dir=") ?? Game.FindInstallDir(), makeIcon) ? 0 : 1;
             bool silent = Has(args, "/silent");
             bool install = Has(args, "/install"), uninstall = Has(args, "/uninstall");
             var dir = Arg(args, "/dir=") ?? Game.FindInstallDir();
@@ -67,6 +81,8 @@ namespace CoCHD
                             inst.Install(dir, Options(args));
                         else
                             inst.Uninstall(dir);
+                        if (install && Has(args, "/restart"))
+                            Process.Start(new ProcessStartInfo(Path.Combine(dir, Game.LauncherExe)) { WorkingDirectory = Path.Combine(dir, Game.EngineDir), UseShellExecute = false });
                         return 0;
                     }
                     catch (Exception ex)
@@ -95,27 +111,21 @@ namespace CoCHD
                 }
             }
 
-            var form = new SetupForm(dir);
+            var form = new SetupForm(dir, install ? Options(args) : null);
+            var snap = Arg(args, "/snapshot=");
+            if (snap != null)
+            {
+                float sc;
+                if (!float.TryParse(Arg(args, "/scale=") ?? "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out sc)) sc = 1;
+                form.SaveSnapshots(snap, sc);
+                form.Dispose();
+                return 0;
+            }
+            // restarted elevated with /install: run the installation right away with the chosen options
             if (install && dir != null)
-                form.Shown += (o, e) => form.BeginInvoke(new Action(() => AutoInstall(form, args)));
+                form.Shown += (o, e) => form.BeginInvoke(new Action(form.RunInstall));
             Application.Run(form);
             return 0;
-        }
-
-        // restarted elevated with /install: run the installation right away with the chosen options
-        static void AutoInstall(SetupForm form, string[] args)
-        {
-            var dir = Arg(args, "/dir=");
-            try
-            {
-                new Installer(_ => { }).Install(dir, Options(args));
-                MessageBox.Show(form, T.Get("su_success"), form.Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(form, ex.Message, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            form.Close();
         }
 
         static InstallOptions Options(string[] args)

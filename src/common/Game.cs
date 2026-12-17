@@ -16,6 +16,7 @@ namespace CoCHD
         public const string Exe = @"Engine\CoCMainWin32.exe";
         public const string LauncherExe = @"Engine\CoCDCoTELauncher.exe";
         public const string BackupDir = "_HDPatch_Backup";
+        public const string PatchDir = "_HDPatch";
         public const string RegSettings = @"Software\Bethesda Softworks\Call Of Cthulhu DCoTE\Settings";
         public const string VideoDir = @"Development\pcvideo";
 
@@ -26,9 +27,11 @@ namespace CoCHD
             { "84AD74871D8F1BCB3B647271E08963C7B24B48A6", "CoCMainWin32.exe GOG 1.0(A)" },
         };
 
-        public static string FindInstallDir()
+        /// <summary>The game folder: an explicit one (/dir=, tests) if it holds the game, else the usual places.</summary>
+        public static string FindInstallDir(string explicitDir = null)
         {
-            foreach (var candidate in Candidates())
+            var list = string.IsNullOrEmpty(explicitDir) ? Candidates() : new[] { explicitDir };
+            foreach (var candidate in list)
             {
                 if (string.IsNullOrEmpty(candidate))
                     continue;

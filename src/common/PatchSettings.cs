@@ -46,6 +46,11 @@ namespace CoCHD
         public string Language = "English";     // English | Deutsch | Francais
         public bool SkipIntro;
 
+        // launcher
+        public bool UpdateCheck = true;         // look for a new release each time the launcher starts
+        public bool Sounds = true;              // menu sounds
+        public string Glyphs = "auto";          // auto | xbox | ps
+
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         public static PatchSettings Load(string dir)
@@ -63,6 +68,9 @@ namespace CoCHD
             s.Pad = ParseInt(hd.Get("Pad", "Enabled"), 1) != 0;
             s.PadLook = ParseDouble(hd.Get("Pad", "LookSpeed"), s.PadLook);
             s.PadInvert = ParseInt(hd.Get("Pad", "InvertY"), 0) != 0;
+            s.UpdateCheck = ParseInt(hd.Get("Launcher", "UpdateCheck"), 1) != 0;
+            s.Sounds = ParseInt(hd.Get("Launcher", "Sounds"), 1) != 0;
+            s.Glyphs = (hd.Get("Launcher", "Glyphs", "auto") ?? "auto").ToLowerInvariant();
 
             var wfp = IniDoc.Load(Path.Combine(dir, WfpIni));
             s.StretchFullscreenImages = ParseInt(wfp.Get("MAIN", "StretchFullscreenImages"), 1) != 0;
@@ -95,6 +103,9 @@ namespace CoCHD
             hd.Set("Pad", "Enabled", Pad ? "1" : "0");
             hd.Set("Pad", "LookSpeed", PadLook.ToString("0", Inv));
             hd.Set("Pad", "InvertY", PadInvert ? "1" : "0");
+            hd.Set("Launcher", "UpdateCheck", UpdateCheck ? "1" : "0");
+            hd.Set("Launcher", "Sounds", Sounds ? "1" : "0");
+            hd.Set("Launcher", "Glyphs", Glyphs);
             hd.Save();
 
             var wfp = IniDoc.Load(Path.Combine(Dir, WfpIni));
