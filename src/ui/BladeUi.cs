@@ -14,9 +14,9 @@ namespace CoCHD
     /// <summary>A button hint in the footer: glyph(s), word, action on click.</summary>
     sealed class BladeHint
     {
-        public string[] Glyphs;
-        public string Text;
-        public Action Act;
+        public string[] Glyphs { get; set; }
+        public string Text { get; set; }
+        public Action Act { get; set; }
     }
 
     /// <summary>
@@ -27,15 +27,23 @@ namespace CoCHD
     /// </summary>
     sealed class BladeCanvas
     {
-        public int W, H, S, C, TB, TabTop, TabBot, HeadH, FootH;
+        public int W { get; set; }
+        public int H { get; set; }
+        public int S { get; set; }
+        public int C { get; set; }
+        public int TB { get; set; }
+        public int TabTop { get; set; }
+        public int TabBot { get; set; }
+        public int HeadH { get; set; }
+        public int FootH { get; set; }
         public int EdgePts = 145;
         public float TitleY = 18, Logo1Y = 12, Logo2Y = 44, LabelOffset = 80, LabelTop = 14;
         public float MottoFromBottom = 54, HintsFromBottom = 54, CreditsFromBottom = 25;
         public string Logo1 = "CALL OF CTHULHU", Logo2a = "DARK CORNERS OF THE EARTH  ·  ", Logo2b = "";
         /// <summary>Pale picture from the player's own game behind the right part of the blade (see GameArt.Backdrop); null = none.</summary>
-        public Bitmap Backdrop;
+        public Bitmap Backdrop { get; set; }
         /// <summary>Right edge for the backdrop (the inner edge of the right-hand strips); 0 = window edge.</summary>
-        public float BackdropRight;
+        public float BackdropRight { get; set; }
 
         public static readonly Color BgSilver = Color.FromArgb(139, 143, 148);
         public static readonly Color Accent = Color.FromArgb(217, 180, 106);   // brass

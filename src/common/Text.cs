@@ -5,7 +5,7 @@ namespace CoCHD
 {
     static class Version
     {
-        public const string Text = "1.4";
+        public const string Text = "1.5";
     }
 
     /// <summary>UI texts, German or English: the Windows display language, or the choice under Info.</summary>
@@ -110,7 +110,7 @@ namespace CoCHD
             { "su_dir", new[] { "Spielordner", "Game folder" } },
             { "su_change", new[] { "Ändern …", "Change …" } },
             { "su_laa_row", new[] { "Large Address Aware (4 GB)", "Large Address Aware (4 GB)" } },
-            { "su_intro_row", new[] { "Intros überspringen", "Skip intros" } },
+            { "su_intro_row", new[] { "Startlogos überspringen", "Skip logos" } },
             { "su_remove_btn", new[] { "HD-Patch entfernen …", "Remove HD patch …" } },
             { "su_title_done", new[] { "Fertig", "Done" } },
             { "su_title_removed", new[] { "Entfernt", "Removed" } },
@@ -135,7 +135,7 @@ namespace CoCHD
             // launcher frame
             { "nav_gfx", new[] { "Grafik", "Graphics" } },
             { "nav_audio", new[] { "Ton", "Sound" } },
-            { "nav_mouse", new[] { "Maus & Tastatur", "Mouse & Keyboard" } },
+            { "nav_mouse", new[] { "Steuerung", "Controls" } },
             { "nav_pad", new[] { "Controller", "Controller" } },
             { "nav_game", new[] { "Spiel", "Game" } },
             { "nav_info", new[] { "Info", "Info" } },
@@ -167,7 +167,7 @@ namespace CoCHD
             { "gfx_af_x", new[] { "{0}x anisotrop", "{0}x anisotropic" } },
             { "gfx_vsync", new[] { "VSync", "VSync" } },
             { "gfx_stretch", new[] { "Menübilder bildschirmfüllend", "Full-screen menu images" } },
-            { "gfx_grain", new[] { "Filmkorn und Filmkratzer", "Film grain and scratches" } },
+            { "gfx_grain", new[] { "Filmkorn & Kratzer", "Film grain and scratches" } },
 
             // sound
             { "au_windows", new[] { "Lautsprecher", "Speakers" } },
@@ -207,7 +207,7 @@ namespace CoCHD
             { "key_mouse_axis", new[] { "Mausachse {0}", "Mouse axis {0}" } },
 
             // controller
-            { "pad_enable", new[] { "Controller verwenden", "Use controller" } },
+            { "pad_enable", new[] { "Controller", "Controller" } },
             { "pad_on", new[] { "Controller verbunden.", "Controller connected." } },
             { "pad_on_ps", new[] { "PlayStation-Controller verbunden.", "PlayStation controller connected." } },
             { "pad_off", new[] { "Kein Controller gefunden.", "No controller found." } },
@@ -236,7 +236,7 @@ namespace CoCHD
 
             // game
             { "ga_lang", new[] { "Spielsprache", "Game language" } },
-            { "ga_intro", new[] { "Intros überspringen", "Skip intros" } },
+            { "ga_intro", new[] { "Startlogos überspringen", "Skip logos" } },
             { "ga_saves", new[] { "Spielstände öffnen", "Open savegames" } },
 
             // info

@@ -78,7 +78,7 @@ namespace CoCHD
                             throw new InvalidOperationException(T.Get("err_nogame"));
                         var inst = new Installer(line => { w.WriteLine(line); w.Flush(); });
                         if (install)
-                            inst.Install(dir, Options(args));
+                            inst.Install(dir, Has(args, "/restart") && Installer.IsInstalled(dir) ? Installer.ForUpdate(dir) : Options(args));
                         else
                             inst.Uninstall(dir);
                         if (install && Has(args, "/restart"))

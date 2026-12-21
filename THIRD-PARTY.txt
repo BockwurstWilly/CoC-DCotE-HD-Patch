@@ -1,4 +1,4 @@
-﻿Call of Cthulhu: Dark Corners of the Earth HD Patch 1.4 - Drittanbieter-Komponenten / third-party components
+﻿Call of Cthulhu: Dark Corners of the Earth HD Patch 1.5 - Drittanbieter-Komponenten / third-party components
 ===========================================================================================================
 
 Ultimate ASI Loader 7.7.0  (Engine\dinput8.dll)
@@ -16,9 +16,9 @@ CoC DCotE HD Patch  (Engine\scripts\CoCHD.asi, Engine\CoCDCoTELauncher.exe, CoCH
   (HD-Patch-License.txt): free to use, share and change, not for commercial use; keep the credit.
   Made by BockwurstWilly using generative AI
 
-Not included, used from the GOG installation at runtime: the game files, the painting the
-launcher shows behind its pages (read from the original CoCDCoTELauncher.exe, kept in
-_HDPatch_Backup) and the portrait for the HD icon the setup builds (goggame-1189711155.ico).
+Read from the GOG installation at runtime: the launcher pictures (MainMenu\ENGAGINGSCREENS),
+the setup painting from the original CoCDCoTELauncher.exe and the icon portrait
+(goggame-1189711155.ico). These game files are not included in the download.
 The lettering of the icon and the exe's own icon are drawn by the patch.
 
 Call of Cthulhu: Dark Corners of the Earth (c) 2005 Bethesda Softworks LLC, a ZeniMax Media

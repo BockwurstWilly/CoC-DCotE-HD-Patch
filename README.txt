@@ -1,4 +1,4 @@
-Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.4
+Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.5
 ================================================================
 
 DEUTSCH
@@ -11,13 +11,13 @@ Installation
   (Desktop / Startmenü) oder wie gewohnt über GOG Galaxy starten - der Patch ist immer aktiv.
   Der neue Launcher ersetzt den Original-Launcher (CoCDCoTELauncher.exe, wird gesichert); auch
   der GOG-Galaxy-Eintrag "Settings" öffnet ihn.
-  Der Launcher zeigt seine Seiten als Blätter (Start, Grafik, Ton, Maus & Tastatur, Controller,
-  Spiel, Info). Bedienung mit Maus, Tastatur oder Controller: Steuerkreuz/Stick bzw. Pfeiltasten
-  wählen und ändern, A/Enter schaltet, LB/RB bzw. Bild auf/ab wechselt die Seite, Y übernimmt,
-  B/Esc schließt, Start spielt. Tasten belegen: unter Maus & Tastatur eine Aktion wählen, A/Enter,
-  dann die Taste drücken (Esc bricht ab, Entf gedrückt halten löscht die Belegung).
-  Hinter den Seiten erscheint blass das Bild des Original-Launchers; das Symbol der Verknüpfungen
-  baut das Setup aus dem GOG-Symbol des Spiels - beides wird aus der eigenen Installation gelesen.
+  Start, Steuerung, Grafik, Spiel und Info behalten dieselbe Fenstergröße. Ton und Untertitel
+  stehen unter Spiel. Die Pfeile am Bild wechseln das Motiv aus der eigenen Spielinstallation.
+  Mausrad oder Rollbalken bewegen die Liste. Sie folgt der Auswahl per Pad oder Pfeiltasten.
+  A/Enter wählt, LB/RB oder Q/E wechselt den Reiter, X/F6 setzt die Seite zurück, Y/F5 übernimmt
+  alle Änderungen. B/Esc geht zurück oder schließt. Start spielt. Unter Steuerung > Tastenbelegung
+  eine Aktion wählen, A/Enter, dann die Taste drücken. Esc bricht ab, Entf halten löscht die
+  Belegung. Menütöne lassen sich unter Info einschalten.
   Updates: Der Launcher fragt bei jedem Start bei GitHub nach einer neuen Version (abschaltbar unter
   Info). Ein Update wird nur nach Rückfrage geladen und per SHA-256 geprüft installiert.
   Deinstallation: Startmenü "Call of Cthulhu - HD Patch entfernen", Launcher -> Info ->
@@ -104,13 +104,13 @@ ENGLISH
 For the GOG release on Windows 10/11. Run CoCHD_Setup.exe: it finds the game, checks the files
 and installs. Start the game with "Call of Cthulhu - HD Launcher" or from GOG Galaxy as usual;
 the patch is active either way. The new launcher replaces CoCDCoTELauncher.exe (backed up), so
-GOG Galaxy's "Settings" entry opens it too. Its pages slide like blades (Start, Graphics, Sound,
-Mouse & Keyboard, Controller, Game, Info) and work with mouse, keyboard or a controller (d-pad /
-stick or arrows select and change, A/Enter switches, LB/RB or Page Up/Down change the page,
-Y applies, B/Esc closes, Start plays). To bind a key: pick the action under Mouse & Keyboard,
-press A/Enter, then the key (Esc cancels, holding Del clears the binding). Behind the pages the
-painting of the original launcher shows faintly; the setup builds the shortcut icon from the
-game's GOG icon - both are read from your own installation. The launcher asks GitHub for a new
+GOG Galaxy's "Settings" entry opens it too. Start, Controls, Graphics, Game and Info share
+a fixed-size window. Game includes audio and subtitles. Click the arrows to change the picture
+from your installation. Use the wheel or drag the scrollbar. The list follows the selection.
+D-pad, stick or arrows select and adjust. A/Enter selects, LB/RB or Q/E switch tabs, X/F6
+resets the page, Y/F5 applies all changes, B/Esc goes back or closes, Start plays. Under
+Controls > Key bindings select an action, press A/Enter and the new key. Hold Del to clear,
+Esc to cancel. Menu sounds are optional under Info. The launcher asks GitHub for a new
 version on every start (can be switched off under Info); an update is only downloaded after you
 confirm it and is installed after a SHA-256 check. Uninstall via
 Windows "Apps & Features" (restores every original file, keeps savegames and settings).
@@ -135,6 +135,8 @@ the pointer (the d-pad selects entries like the arrow keys), A confirms, Start g
 
 Versionen / versions
 --------------------
+  1.5  Neuer Launcher mit Originalmotiven, Schnellwahl, fester Fenstergröße und rollenden Listen.
+       New launcher with original menu art, quick settings, fixed window size and scrolling lists.
   1.4  Launcher und Setup im Blade-Look (Seiten als Blätter, Gaslicht-Farben, Bild des
        Original-Launchers im Hintergrund), Tastenbelegung direkt in der Liste, Menütöne,
        Update-Suche beim Start, HD-Symbol aus dem GOG-Symbol des Spiels, scharf bei 150/200 % /
@@ -187,7 +189,7 @@ Technical details
       movement speeds (MoveSpeedCrawl/Walk/Run, +0x5B8..+0x5C4) by the tilt while the pad walks, and the movement code's four direction reads (0x54D4EF) get the stick's
       share per axis instead of the keys' 1.0 (axis snap 15 degrees); in menus (game timer 8 paused or the look
       controller idle) both sticks move the menu cursor, A = left click, B/Start = Esc
-  * Configuration.Data (game options, launcher "Mouse & Keyboard"): from 0x16A 17-byte bindings
+  * Configuration.Data (game options, launcher "Controls"): from 0x16A 17-byte bindings
     (u32 index, u8 device 0 mouse / 1 keyboard, u32 DirectInput code, u32 trigger flags, u32 text
     id); invert mouse = u32 at 0x35. Only device/code and the invert flag are changed.
     - FMOD Ex is only observed (log): output DSOUND, software sounds (FMOD_SOFTWARE | 2D/3D)

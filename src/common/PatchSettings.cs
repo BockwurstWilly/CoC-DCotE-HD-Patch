@@ -48,7 +48,7 @@ namespace CoCHD
 
         // launcher
         public bool UpdateCheck = true;         // look for a new release each time the launcher starts
-        public bool Sounds = true;              // menu sounds
+        public bool Sounds = false;              // menu sounds
         public string Glyphs = "auto";          // auto | xbox | ps
 
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -69,7 +69,7 @@ namespace CoCHD
             s.PadLook = ParseDouble(hd.Get("Pad", "LookSpeed"), s.PadLook);
             s.PadInvert = ParseInt(hd.Get("Pad", "InvertY"), 0) != 0;
             s.UpdateCheck = ParseInt(hd.Get("Launcher", "UpdateCheck"), 1) != 0;
-            s.Sounds = ParseInt(hd.Get("Launcher", "Sounds"), 1) != 0;
+            s.Sounds = ParseInt(hd.Get("Launcher", "Sounds"), 0) != 0;
             s.Glyphs = (hd.Get("Launcher", "Glyphs", "auto") ?? "auto").ToLowerInvariant();
 
             var wfp = IniDoc.Load(Path.Combine(dir, WfpIni));

@@ -63,6 +63,21 @@ namespace CoCHD
 
         // ---- install ---------------------------------------------------------------------------------
 
+        // A launcher update should not bring back deleted shortcuts or hide the logos again.
+        public static InstallOptions ForUpdate(string dir)
+        {
+            Func<string,bool> belongs = folder => {
+                var link = Path.Combine(folder, ShortcutName);
+                return File.Exists(link) && IsInside(Shortcut.Target(link), dir);
+            };
+            return new InstallOptions {
+                DesktopShortcut = belongs(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)),
+                StartMenuShortcut = belongs(StartMenuDir()),
+                LargeAddressAware = Game.IsLargeAddressAware(File.ReadAllBytes(Path.Combine(dir, Game.Exe))),
+                SkipIntro = PatchSettings.IntrosHidden(dir),
+            };
+        }
+
         public void Install(string dir, InstallOptions o)
         {
             if (Game.IsRunning())

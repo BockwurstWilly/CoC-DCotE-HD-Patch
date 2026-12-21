@@ -21,10 +21,12 @@ One setup, and the game runs at your monitor's resolution, survives Alt+Tab and 
 | Controller | Xbox controllers and PlayStation controllers (DualShock 4, DualSense – read directly over USB or Bluetooth, no Steam or DS4Windows needed), translated into your key bindings. Default layout as in the Xbox version's manual; analog walking speed and any walking direction; d-pad navigates the menus |
 | Sound | FMOD Ex mixes everything in software, without EAX or hardware 3D – the patch deliberately adds nothing |
 | Game | skip the logo videos (story videos stay), subtitles, game language |
-| Launcher | pages that slide like blades (Start, Graphics, Sound, Mouse & Keyboard, Controller, Game, Info), usable with mouse, keyboard or a controller – d-pad/stick select and change, A switches, LB/RB change the page, Y applies, B closes, Start plays; key bindings right in the list; English or German (follows Windows, switchable under Info); menu sounds; update check at start (can be switched off); sharp at 150/200 % |
-| Look | gaslight colours; behind the pages the painting of the original launcher, read from your own installation; the setup builds the shortcut icon from the game's GOG icon (no game artwork in this repository or the download) |
+| Launcher | Start, Controls, Graphics, Game and Info. Scroll with the wheel, scrollbar, arrow keys, d-pad or stick. LB/RB change tabs, A selects, X resets the current page, Y applies, B goes back or closes, Start plays. German and English, optional menu sounds and SHA-256 verified updates under Info. |
+| Artwork | The launcher reads the original menu pictures from your installation at startup. Click the arrows to change the picture. Setup generates the shortcut icon from the game’s GOG icon. |
 
-![Controller](docs/launcher_controller.png)
+![Controls](docs/launcher_controls.png)
+
+![Controller layout](docs/launcher_controller.png)
 
 ![Setup](docs/setup.png)
 
@@ -80,6 +82,9 @@ The version lives in `src\common\Text.cs` (`Version.Text`), both `AssemblyInfo.c
 ```powershell
 # install -> update (settings kept) -> uninstall -> byte comparison with the starting state
 powershell -ExecutionPolicy Bypass -File tests\e2e.ps1 -GameCopy "<copy: original Engine, Development\pcvideo, MainMenu\ENGAGINGSCREENS>"
+# Launcher navigation and scrolling, offline. Run after building.
+& "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" /nologo /out:out\LauncherNavigation.exe tests\LauncherNavigation.cs
+& .\out\LauncherNavigation.exe .\out\obj\CoCDCoTELauncher.exe "<game copy>"
 # PlayStation report parser, offline
 powershell -ExecutionPolicy Bypass -File tests\sony_parse_test.ps1
 ```
@@ -93,7 +98,7 @@ In-game tests (they take over mouse and keyboard – only when the PC is free):
 - `tools\fakepad\padsession.ps1 -Scenario speed|direction`, `menunav.ps1` – controller tests with a simulated pad (the test `xinput1_4.dll` is removed afterwards)
 
 `CoCHD.asi` writes its measurements to `Engine\scripts\CoCHD.log` with `[Debug] Log=1`.
-Launcher switches for tests: `/dir=<game folder>`, `/snapshot=<folder> [/scale=2]` (every page as PNG, also at 200 %), `/bench=<file>` (time per frame while the pages slide), `/sounds=<folder>` (menu sounds as WAV), `/keys=modern|original`, `/lang=en|de`, `/nobackdrop`. Setup: `/install /silent /dir="<game folder>"`, `/uninstall /silent`, `/snapshot=<folder>`, `/makeicon=<file.ico>`.
+Launcher switches for tests: `/dir=<game folder>`, `/snapshot=<folder> [/scale=2]` (every page as PNG, also at 200 %), `/bench=<file>` (time per frame during scrolling, with and without cached artwork), `/sounds=<folder>` (menu sounds as WAV), `/keys=modern|original`, `/lang=en|de`, `/nobackdrop`. Setup: `/install /silent /dir="<game folder>"`, `/uninstall /silent`, `/snapshot=<folder>`, `/makeicon=<file.ico>`.
 
 ## Layout
 
@@ -102,7 +107,7 @@ src/asi/        CoCHD.asi – resolution, fullscreen, frame rate, mouse, control
                 sony_pad.h – DualShock 4 / DualSense input reports
 src/common/     shared by launcher and setup: game detection, settings, key bindings, texts (DE/EN), pictures read
                 from the game at runtime (GameArt), HD icon (IconArt)
-src/ui/         the blade look shared by launcher and setup, button glyphs, menu sounds, controllers
+src/ui/         DPI handling, setup drawing, button glyphs, menu sounds and controller input
 src/launcher/   CoCDCoTELauncher.exe – the HD launcher, update check
 src/setup/      CoCHD_Setup.exe – install, update, uninstall
 src/res/        BockwurstWilly Labs logo
