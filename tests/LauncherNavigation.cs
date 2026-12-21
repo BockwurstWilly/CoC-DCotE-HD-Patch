@@ -9,6 +9,7 @@ class UiTest {
  static void Check(bool ok,string name){if(!ok)throw new Exception(name);}
  [STAThread] static void Main(string[] args){
  var a=Assembly.LoadFrom(Path.GetFullPath(args[0]));
+ if(args.Length>4)a.GetType("CoCHD.T").GetMethod("SetLanguage").Invoke(null,new object[]{args[4]});
  var t=a.GetType("CoCHD.LauncherForm");
  var st=a.GetType("CoCHD.PadState");
  var kind=a.GetType("CoCHD.PadKind");
@@ -17,6 +18,10 @@ class UiTest {
  Func<string,object> field=k=>t.GetField(k,Flags).GetValue(f);
  Action<string,object> set=(k,v)=>t.GetField(k,Flags).SetValue(f,v);
  Action draw=()=>t.GetMethod("Render",Flags).Invoke(f,new object[]{g});
+ if(args.Length>3){
+     int hotel=Array.FindIndex((string[])field("pictures"),x=>Path.GetFileName(x).Equals("HOTEL.dds",StringComparison.OrdinalIgnoreCase));
+     if(hotel>=0)set("picture",hotel);
+ }
  var orig=f.ClientSize;
  Action check=()=>{
  Check(f.ClientSize==orig,"size");int idx=(int)field("focus");

@@ -1,4 +1,4 @@
-Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.5.1
+Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.5.2
 ================================================================
 
 DEUTSCH
@@ -137,6 +137,8 @@ the pointer (the d-pad selects entries like the arrow keys), A confirms, Start g
 
 Versionen / versions
 --------------------
+  1.5.2  Mausmarkierung auch bei ausgeschalteter Hilfe. Tastatur und Pad behalten ihre Auswahl.
+         Hover highlights work with help off. Keyboard and controller selection is preserved.
   1.5.1  Optionale Hilfe statt automatischer Tooltips / opt-in help instead of automatic tooltips
   1.5  Neuer Launcher mit Originalmotiven, Schnellwahl, fester Fenstergröße und rollenden Listen.
        New launcher with original menu art, quick settings, fixed window size and scrolling lists.
