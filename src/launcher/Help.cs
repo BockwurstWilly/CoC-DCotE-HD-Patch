@@ -31,7 +31,7 @@ namespace CoCHD
 
         protected override void OnMouseLeave(System.EventArgs e)
         {
-            HoverHelp(null);
+            ClearHover();
             base.OnMouseLeave(e);
         }
 

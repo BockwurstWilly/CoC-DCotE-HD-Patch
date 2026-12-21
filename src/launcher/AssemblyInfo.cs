@@ -6,5 +6,5 @@ using System.Reflection;
 [assembly: AssemblyProduct("Call of Cthulhu: Dark Corners of the Earth HD Patch")]
 [assembly: AssemblyCopyright("Copyright 2026 BockwurstWilly (github.com/BockwurstWilly) - PolyForm Noncommercial 1.0.0")]
 [assembly: AssemblyVersion("1.5.1.0")]
-[assembly: AssemblyFileVersion("1.5.1.0")]
+[assembly: AssemblyFileVersion("1.5.1.1")]
 [assembly: AssemblyInformationalVersion("1.5.1")]

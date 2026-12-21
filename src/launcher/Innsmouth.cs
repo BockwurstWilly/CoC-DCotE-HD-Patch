@@ -23,6 +23,50 @@ namespace CoCHD
         long tick;
         Action<MouseEventArgs> drag;
         bool keyboard;
+        // A hover is transient. Never write it into the navigation index.
+        Point? pointer;
+        RectangleF hotBounds;
+
+        void UpdateHover(Point location, Hit hit)
+        {
+            pointer = location;
+            RectangleF bounds = hit == null ? RectangleF.Empty : hit.R;
+            if (bounds != hotBounds) {
+                hotBounds = bounds;
+                Invalidate();
+            }
+            HoverHelp(hit);
+        }
+
+        void ClearHover()
+        {
+            pointer = null;
+            if (!hotBounds.IsEmpty) {
+                hotBounds = RectangleF.Empty;
+                Invalidate();
+            }
+            HoverHelp(null);
+        }
+
+        bool IsHot(RectangleF r)
+        {
+            return pointer.HasValue && r.Contains(pointer.Value.X / scale, pointer.Value.Y / scale);
+        }
+
+        void DrawButtonHover(Graphics g)
+        {
+            if (!pointer.HasValue || capturing != null) return;
+            var hit = HitAt(pointer.Value);
+            if (hit == null || hit.HelpRow != null) return;
+            var r = hit.R;
+            r.Inflate(-1,-1);
+            using (var glow = new SolidBrush(Color.FromArgb(32, 255, 183, 68)))
+            using (var edge = new Pen(Color.FromArgb(178, 236, 181, 91))) {
+                g.FillRectangle(glow,r);
+                g.DrawRectangle(edge,r.X,r.Y,r.Width,r.Height);
+            }
+        }
+
         [DllImport("user32.dll")] static extern bool ReleaseCapture();
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h,int m,IntPtr w,IntPtr l);
 
@@ -237,6 +281,7 @@ namespace CoCHD
             string title=cur==0?L("Schnellwahl","Quick settings"):cur==3?L("Spiel & Ton","Game & sound"):page.Title;
             Caption(g,title.ToUpperInvariant(),R(625,124,266,48),21,Gold);
             DrawList(g,page);
+            if (animTimer.Enabled && pointer.HasValue) UpdateHover(pointer.Value, HitAt(pointer.Value));
             Line(g,527,470,988,470,Rim);
             if(cur==4 && page.Note!=null) {
                 if(labsLogo!=null) g.DrawImage(labsLogo,R(18,364,54,54));
@@ -257,6 +302,7 @@ namespace CoCHD
             if(cur==5 && helpEnabled)Caption(g,L("Entf halten zum Löschen · Esc zum Abbrechen","Hold Del to clear · Esc to cancel"),R(504,536,505,25),13,Dim);
             DrawHelp(g);
             if(question!=null) DrawQuestion(g);
+            DrawButtonHover(g);
         }
 
         void DrawList(Graphics g,Page page)
@@ -271,14 +317,21 @@ namespace CoCHD
                 int idx=i;
                 var row=page.Rows[i];
                 var r=R(525,y,461,RowHeight);
-                bool selected=focus==i && (keyboard || capturing!=null || activePadKind!=PadKind.None);
+                bool hot = question == null && capturing == null && IsHot(RectangleF.Intersect(clip,r));
+                bool selected = focus==i && (capturing!=null ||
+                    (hotBounds.IsEmpty && (keyboard || activePadKind!=PadKind.None)));
+                if (hot) {
+                    using (var glow = new LinearGradientBrush(r, Ink(0x513b20), Ink(0x24271b), 0f))
+                        g.FillRectangle(glow,r);
+                    Line(g,r.Left,y+1,r.Right,y+1,0x806136);
+                }
                 if(selected) {
                     Box(g,r,0x3c3b28,0x21261c);
                     Line(g,520,y+2,520,y+RowHeight-2,Gold,3);
                 }
                 Line(g,r.Left,r.Bottom-1,r.Right,r.Bottom-1,0x454738);
                 if(cur==0 && i==2)Line(g,r.Left,r.Bottom-3,r.Right,r.Bottom-3,Rim);
-                Caption(g,row.Label,R(529,y,250,RowHeight),17,selected?Gold:Ivory,true);
+                Caption(g,row.Label,R(529,y,250,RowHeight),17,(hot||selected)?Gold:Ivory,true);
                 var v=R(783,y+7,200,33);
                 float mid=y+23;
                 if(row.Kind==RowKind.Toggle) {
@@ -347,6 +400,7 @@ namespace CoCHD
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);drag=null;Capture=false;
+            UpdateHover(e.Location, HitAt(e.Location));
         }
         void Follow()
         {
@@ -370,7 +424,7 @@ namespace CoCHD
         void SelectPage(int i)
         {
             if(i<0 || i>=pages.Count || i==cur)return;
-            HoverHelp(null);
+            ClearHover();
             CancelCapture(); animTimer.Stop();drag=null;
             cur=i;focus=0;offset=target=0;hits.Clear();
             sounds.Play("page");Invalidate();
@@ -412,10 +466,12 @@ namespace CoCHD
         bool yes;
         void Ask(string message,Action action)
         {
+            ClearHover();
             question=message;accepted=action;yes=false;hits.Clear();Invalidate();
         }
         void Answer(bool ok)
         {
+            ClearHover();
             var action=accepted;question=null;accepted=null;hits.Clear();Invalidate();
             if(ok && action!=null)action();
         }

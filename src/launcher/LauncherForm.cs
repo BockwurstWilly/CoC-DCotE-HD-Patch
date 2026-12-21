@@ -469,13 +469,13 @@ namespace CoCHD
                 if (dik > 0) FinishCapture(GameKey.Key(dik));
                 return true;
             }
+            ClearHover();
             if(question!=null){
                 if(keyData==Keys.Escape)Answer(false);
                 else if(keyData==Keys.Enter || keyData==Keys.Space)Answer(yes);
                 else if(keyData==Keys.Left || keyData==Keys.Right){yes=keyData==Keys.Right; Invalidate();}
                 return true;
             }
-            HoverHelp(null);
             keyboard=true;
             switch (keyData)
             {
@@ -532,6 +532,7 @@ namespace CoCHD
             }
             if (e.Button != MouseButtons.Left) return;
             var h = HitAt(e.Location);
+            UpdateHover(e.Location, h);
             if (h == null) {
                 if(e.Y < 44*scale) { ReleaseCapture(); SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero); }
                 return;
@@ -546,13 +547,13 @@ namespace CoCHD
             if(drag!=null && Capture){drag(e);return;}
             var h = HitAt(e.Location);
             Cursor = h != null && h.Hand && (h.OnClick != null || h.OnPoint != null) ? Cursors.Hand : Cursors.Default;
-            HoverHelp(h);
+            UpdateHover(e.Location, h);
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            HoverHelp(null);
+            ClearHover();
             if(question!=null)return;
             if (capturing != null) { FinishCapture(GameKey.Button(e.Delta > 0 ? GameKey.WheelUp : GameKey.WheelDown)); return; }
             MoveFocus(e.Delta > 0 ? -1 : 1);
@@ -588,6 +589,7 @@ namespace CoCHD
         {
             ushort pressed = (ushort)(st.Buttons & ~prevButtons);
             prevButtons = st.Buttons;
+            if (pressed != 0) ClearHover();
             if(question!=null) {
                 if((pressed & Pads.B)!=0)Answer(false);
                 else if((pressed & Pads.A)!=0)Answer(yes);
@@ -613,7 +615,7 @@ namespace CoCHD
             prevAxisY = ay;
             prevAxisX = ax;
 
-            if(pressed!=0 || moveX || moveY) { keyboard=true; HoverHelp(null); }
+            if(pressed!=0 || moveX || moveY) { keyboard=true; ClearHover(); }
             if ((pressed & Pads.Back) != 0) { ToggleHelp();return; }
             if ((pressed & Pads.LB) != 0) { PageStep(-1);return; }
             if ((pressed & Pads.RB) != 0) { PageStep(1);return; }
