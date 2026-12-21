@@ -32,7 +32,28 @@ class UiTest {
  Action<int> tap=key=>{pad(key);pad(0);};
  var scale=(float)field("scale");
  Action<int,int> click=(x,y)=>{draw();t.GetMethod("OnMouseDown",Flags).Invoke(f,new object[]{new MouseEventArgs(MouseButtons.Left,1,(int)(x*scale),(int)(y*scale),0)});};
- for(int i=0;i<5;i++){click(541+i*106,88);Check((int)field("cur")==i,"tab "+i);check();}
+ Action<int,int> hover=(x,y)=>t.GetMethod("OnMouseMove",Flags).Invoke(f,new object[]{
+     new MouseEventArgs(MouseButtons.None,0,(int)(x*scale),(int)(y*scale),0)});
+ Action f1=()=>t.GetMethod("ProcessCmdKey",Flags).Invoke(f,new object[]{new Message(),Keys.F1});
+ Check(!(bool)field("helpEnabled"),"help off at startup");
+ for(int i=0;i<5;i++){
+     click(541+i*106,88);
+     Check((int)field("cur")==i,"tab "+i);check();
+     draw();hover(668,201);
+     Check(field("hoveredRow")==null && field("hoveredHint")==null,"silent hover");
+ }
+ click(548,87);click(935,27);draw();hover(668,291);draw();
+ Check((bool)field("helpEnabled") && field("hoveredRow")!=null,"help button");
+ if(args.Length>2)b.Save(args[2],System.Drawing.Imaging.ImageFormat.Png);
+ tap(2);
+ Check(field("hoveredRow")==null && (int)field("focus")==1,"pad takes over help");
+ tap(32);hover(668,201);
+ Check(!(bool)field("helpEnabled") && field("hoveredRow")==null,"pad help off");
+ f1();tap(512);draw();
+ Check((bool)field("helpEnabled") && (int)field("cur")==1,"F1 and tab switch");
+ f1();
+ Check(!(bool)field("helpEnabled"),"F1 off");
+ Console.WriteLine("OK quiet startup, opt-in mouse, F1 and pad help");
  click(548,87);var s=field("s");var m=s.GetType().GetField("ModernMouse");
  bool initial=(bool)m.GetValue(s);click(883,197);Check((bool)m.GetValue(s)!=initial,"mouse toggle");
  set("activePadKind",Enum.Parse(kind,"PlayStation"));

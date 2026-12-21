@@ -57,7 +57,6 @@ namespace CoCHD
 
         sealed class Hit { public RectangleF R; public Action OnClick; public string Tip; }
         readonly List<Hit> hits = new List<Hit>();
-        string shownTip;
 
         public SetupForm(string initialDir, InstallOptions preset = null)
         {
@@ -293,7 +292,7 @@ namespace CoCHD
             BladeCanvas.DrawShadowText(g, text, f, c, r.X + (r.Width - sz.Width) / 2, r.Y + (r.Height - sz.Height) / 2);
         }
 
-        /// <summary>Quiet status line above the footer: folder (middle-shortened, tooltip) and what will happen.</summary>
+        /// <summary>Quiet status line above the footer: folder (middle-shortened, click for full path) and what will happen.</summary>
         void DrawStatus(Graphics g, float cl, float cw)
         {
             var f = Theme.Display(9f, FontStyle.Regular);
@@ -568,20 +567,17 @@ namespace CoCHD
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
             var h = HitAt(e.Location);
-            if (h != null && h.OnClick != null) h.OnClick();
+            tip.Hide(this);
+            if (h != null && h.Tip != null) tip.Show(h.Tip, this, e.X + 12, e.Y + 22, 6000);
+            else if (h != null && h.OnClick != null) h.OnClick();
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
             var h = HitAt(e.Location);
-            Cursor = h != null && h.OnClick != null ? Cursors.Hand : Cursors.Default;
-            string t = h != null ? h.Tip : null;
-            if (t != shownTip)
-            {
-                shownTip = t;
-                if (t == null) tip.Hide(this); else tip.Show(t, this, e.X + 12, e.Y + 22, 6000);
-            }
+            Cursor = h == null ? Cursors.Default : h.Tip != null ? Cursors.Help : Cursors.Hand;
+
         }
 
         protected override void OnLoad(EventArgs e)

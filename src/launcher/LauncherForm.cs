@@ -17,7 +17,7 @@ namespace CoCHD
     /// <summary>One settings line. Values live in PatchSettings / GameOptions, so the Start page and the detail pages share them.</summary>
     sealed class Row
     {
-        public string Label;
+        public string Label, Key;
         public RowKind Kind;
         public Func<string> Value;
         public Func<bool> IsOn;
@@ -47,7 +47,6 @@ namespace CoCHD
         readonly MenuSounds sounds = new MenuSounds();
         readonly System.Windows.Forms.Timer padTimer = new System.Windows.Forms.Timer { Interval = 20 };
         readonly System.Windows.Forms.Timer animTimer = new System.Windows.Forms.Timer { Interval = 15 };
-        readonly ToolTip tip = new ToolTip { InitialDelay = 300, ReshowDelay = 100 };
         readonly List<Page> pages = new List<Page>();
         readonly string uninstSetup;
         Image labsLogo;
@@ -71,9 +70,8 @@ namespace CoCHD
         GameAction capturing;
         DateTime delDown = DateTime.MinValue;
 
-        sealed class Hit { public RectangleF R; public Action OnClick; public Action<MouseEventArgs> OnPoint; public string Tip; public bool Hand = true; }
+        sealed class Hit { public RectangleF R; public Action OnClick; public Action<MouseEventArgs> OnPoint; public string Tip; public Row HelpRow; public bool Hand = true; }
         readonly List<Hit> hits = new List<Hit>();
-        string shownTip;
 
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -146,7 +144,7 @@ namespace CoCHD
         {
             return new Row
             {
-                Label = T.Get(key), Kind = RowKind.Toggle, IsOn = get,
+                Key = key, Label = T.Get(key), Kind = RowKind.Toggle, IsOn = get,
                 Value = () => get() ? T.Get("on") : T.Get("off"),
                 Change = d => set(!get()),
             };
@@ -163,7 +161,7 @@ namespace CoCHD
             };
             return new Row
             {
-                Label = T.Get(key), Kind = RowKind.Choice,
+                Key = key, Label = T.Get(key), Kind = RowKind.Choice,
                 Value = () => { int i = index(); return i >= 0 ? items[i][1] : T.Get("opt_custom", get()); },
                 Change = d => { int i = index(); set(items[((Math.Max(0, i) + d) % items.Length + items.Length) % items.Length][0]); },
             };
@@ -173,7 +171,7 @@ namespace CoCHD
         {
             return new Row
             {
-                Label = T.Get(key), Kind = RowKind.Number, Value = text,
+                Key = key, Label = T.Get(key), Kind = RowKind.Number, Value = text,
                 Ratio = () => (get()-min)/(max-min),
                 SetRatio = x => set(Math.Max(min, Math.Min(max, Math.Round((min + x*(max-min))/step)*step))),
                 Change = d => set(Math.Max(min, Math.Min(max, Math.Round((get() + d * step) / step) * step))),
@@ -182,7 +180,7 @@ namespace CoCHD
 
         Row Act(string key, Func<string> value, Action act)
         {
-            return new Row { Label = T.Get(key), Kind = RowKind.Action, Value = value, Activate = act };
+            return new Row { Key = key, Label = T.Get(key), Kind = RowKind.Action, Value = value, Activate = act };
         }
 
         static Row Info(string label, string value)
@@ -249,7 +247,7 @@ namespace CoCHD
                 int preset = 0;
                 kb.Rows.Add(new Row
                 {
-                    Label = T.Get("keys_preset"), Kind = RowKind.Choice, Value = () => presets[preset],
+                    Key = "keys_preset", Label = T.Get("keys_preset"), Kind = RowKind.Choice, Value = () => presets[preset],
                     Change = d => preset = (preset + d + 2) % 2,
                     Activate = () => options.Apply(preset == 0 ? GameOptions.ModernLayout() : GameOptions.OriginalLayout()),
                 });
@@ -307,7 +305,7 @@ namespace CoCHD
             var langs = new[] { P("auto", T.Get("lang_auto")), P("de", "Deutsch"), P("en", "English") };
             info.Rows.Add(new Row
             {
-                Label = T.Get("info_lang"), Kind = RowKind.Choice,
+                Key = "info_lang", Label = T.Get("info_lang"), Kind = RowKind.Choice,
                 Value = () => langs.First(l => l[0] == T.Language)[1],
                 Change = d => ChangeLanguage(langs[(Array.FindIndex(langs, l => l[0] == T.Language) + d + 3) % 3][0]),
             });
@@ -477,9 +475,11 @@ namespace CoCHD
                 else if(keyData==Keys.Left || keyData==Keys.Right){yes=keyData==Keys.Right; Invalidate();}
                 return true;
             }
+            HoverHelp(null);
             keyboard=true;
             switch (keyData)
             {
+                case Keys.F1: ToggleHelp(); return true;
                 case Keys.Control | Keys.Enter: PlayNow(); return true;
                 case Keys.Up: MoveFocus(-1); return true;
                 case Keys.Down: MoveFocus(+1); return true;
@@ -546,18 +546,13 @@ namespace CoCHD
             if(drag!=null && Capture){drag(e);return;}
             var h = HitAt(e.Location);
             Cursor = h != null && h.Hand && (h.OnClick != null || h.OnPoint != null) ? Cursors.Hand : Cursors.Default;
-            string t = h != null ? h.Tip : null;
-            if (t != shownTip)
-            {
-                shownTip = t;
-                if (t == null) tip.Hide(this);
-                else tip.Show(t, this, e.X + 12, e.Y + 22, 6000);
-            }
+            HoverHelp(h);
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
+            HoverHelp(null);
             if(question!=null)return;
             if (capturing != null) { FinishCapture(GameKey.Button(e.Delta > 0 ? GameKey.WheelUp : GameKey.WheelDown)); return; }
             MoveFocus(e.Delta > 0 ? -1 : 1);
@@ -618,7 +613,8 @@ namespace CoCHD
             prevAxisY = ay;
             prevAxisX = ax;
 
-            if(pressed!=0 || moveX || moveY)keyboard=true;
+            if(pressed!=0 || moveX || moveY) { keyboard=true; HoverHelp(null); }
+            if ((pressed & Pads.Back) != 0) { ToggleHelp();return; }
             if ((pressed & Pads.LB) != 0) { PageStep(-1);return; }
             if ((pressed & Pads.RB) != 0) { PageStep(1);return; }
             if ((pressed & Pads.Y) != 0) SaveAndApply();
@@ -805,12 +801,10 @@ namespace CoCHD
             });
         }
 
-        // ------------------------------------------------------------------ /bench
-        // ------------------------------------------------------------------ /bench
 
         public float SnapshotScale = 1f;
 
-        /// <summary>Renders every page as PNG (window content only, no Windows frame) in controller view.</summary>
+        /// <summary>Renders every page as PNG (window content only, no Windows frame).</summary>
         public void Snapshot(string folder)
         {
             renderScale = SnapshotScale;
@@ -848,7 +842,6 @@ namespace CoCHD
                 animTimer.Stop(); animTimer.Dispose();
                 pads.Dispose();
                 sounds.Dispose();
-                tip.Dispose();
                 ClearArt();
                 if (labsLogo != null) labsLogo.Dispose();
                 if (backBuffer != null) backBuffer.Dispose();

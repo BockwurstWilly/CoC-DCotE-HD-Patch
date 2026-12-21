@@ -192,7 +192,7 @@ namespace CoCHD
                 int d=j==0?-1:1;
                 var r=R(j==0?12:442,256,46,90);
                 Caption(g,j==0?"‹":"›",r,33,0xa39473);
-                Area(r,()=>StepArt(d));
+                Area(r,()=>StepArt(d),L("Wechselt das Bild aus dem Originalmenü.","Switch the picture from the original menu."));
             }
             var play=R(99,445,302,58);
             Box(g,play,0x645033,0x171208,Gold);
@@ -200,7 +200,7 @@ namespace CoCHD
             Caption(g,T.German?"S P I E L E N":"P L A Y",play,26,Gold);
             Caption(g,"✧",R(111,446,40,55),24,Gold,false,"Segoe UI Symbol");
             Caption(g,"✧",R(349,446,40,55),24,Gold,false,"Segoe UI Symbol");
-            Area(play,PlayNow,"Ctrl + Enter");
+            Area(play,PlayNow,L("Strg + Enter · Speichert die Einstellungen und startet das Spiel.","Ctrl + Enter · Save settings and start the game."));
             string status=Warning()??(T.Get("st_found")+"   ·   60 FPS   ·   "+
                 (activePadKind==PadKind.None?L("Kein Pad verbunden","No controller"):activePadKind.ToString()));
             if(pendingUpdate!=null || updateBusy)status=updateText+"   ·   Info";
@@ -224,7 +224,7 @@ namespace CoCHD
                 if(selected)Line(g,r.Left,120,r.Right,120,Gold,2);
                 IconMark(g,j,r.X+r.Width/2,col);
                 Caption(g,pages[j].Title,R(r.X,91,r.Width,26),16,col);
-                Area(r,()=>SelectPage(index));
+                Area(r,()=>SelectPage(index),pages[index].Title+" · "+L("Reiter wechseln mit Q und E.","Switch tabs with Q and E."));
             }
             if(cur>4) {
                 Caption(g,L("‹ Zurück","‹ Back"),R(506,128,100,38),15,Gold);
@@ -251,10 +251,11 @@ namespace CoCHD
             var apply=R(776,489,212,42);
             Plate(g,reset,cur==6?L("Zurück","Back"):L("Standard","Defaults"));
             Plate(g,apply,T.Get("btn_apply"),true);
-            Area(reset,Defaults,"F6");
-            Area(apply,SaveAndApply,"F5");
+            Area(reset,Defaults,cur==6?L("Zurück zur Steuerung","Back to Controls"):L("F6 · Setzt die aktuelle Seite zurück.","F6 · Reset this page."));
+            Area(apply,SaveAndApply,L("F5 · Speichert alle Änderungen.","F5 · Save all changes."));
             Caption(g,"✧",R(739,488,37,43),21,Gold,false,"Segoe UI Symbol");
-            if(cur==5)Caption(g,L("Entf halten zum Löschen · Esc zum Abbrechen","Hold Del to clear · Esc to cancel"),R(504,536,505,25),13,Dim);
+            if(cur==5 && helpEnabled)Caption(g,L("Entf halten zum Löschen · Esc zum Abbrechen","Hold Del to clear · Esc to cancel"),R(504,536,505,25),13,Dim);
+            DrawHelp(g);
             if(question!=null) DrawQuestion(g);
         }
 
@@ -306,7 +307,7 @@ namespace CoCHD
                     }
                     Caption(g,row.Value(),R(814,y,138,47),16,Gold);
                 } else Caption(g,row.Value(),v,16,Gold);
-                hits.Add(new Hit{R=RectangleF.Intersect(clip,r),Hand=row.Kind!=RowKind.Info,Tip=row.Label+" · "+row.Value(),
+                hits.Add(new Hit{R=RectangleF.Intersect(clip,r),Hand=row.Kind!=RowKind.Info,HelpRow=row,
                     OnPoint=e=>{
                         focus=idx; Follow(); float x=e.X/scale;
                         if(row.Kind==RowKind.Number && x>=775) BeginDrag(ev=>{
@@ -369,6 +370,7 @@ namespace CoCHD
         void SelectPage(int i)
         {
             if(i<0 || i>=pages.Count || i==cur)return;
+            HoverHelp(null);
             CancelCapture(); animTimer.Stop();drag=null;
             cur=i;focus=0;offset=target=0;hits.Clear();
             sounds.Play("page");Invalidate();

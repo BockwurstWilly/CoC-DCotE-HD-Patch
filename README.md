@@ -7,6 +7,8 @@ One setup, and the game runs at your monitor's resolution, survives Alt+Tab and 
 
 ![Launcher](docs/launcher_start.png)
 
+**Help** is off at launch. Press **?** in the title bar, **F1** on the keyboard or **View / Share** on your controller. Point to a setting or select it to read the explanation. Press the same button to hide help.
+
 ## What it does
 
 | Area | Solution |

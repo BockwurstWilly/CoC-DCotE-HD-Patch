@@ -1,4 +1,4 @@
-Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.5
+Call of Cthulhu: Dark Corners of the Earth (GOG) - HD Patch 1.5.1
 ================================================================
 
 DEUTSCH
@@ -18,6 +18,7 @@ Installation
   alle Änderungen. B/Esc geht zurück oder schließt. Start spielt. Unter Steuerung > Tastenbelegung
   eine Aktion wählen, A/Enter, dann die Taste drücken. Esc bricht ab, Entf halten löscht die
   Belegung. Menütöne lassen sich unter Info einschalten.
+  Hilfe mit ?, F1 oder View/Share ein- und ausschalten. Beim Start ist sie aus.
   Updates: Der Launcher fragt bei jedem Start bei GitHub nach einer neuen Version (abschaltbar unter
   Info). Ein Update wird nur nach Rückfrage geladen und per SHA-256 geprüft installiert.
   Deinstallation: Startmenü "Call of Cthulhu - HD Patch entfernen", Launcher -> Info ->
@@ -110,7 +111,8 @@ from your installation. Use the wheel or drag the scrollbar. The list follows th
 D-pad, stick or arrows select and adjust. A/Enter selects, LB/RB or Q/E switch tabs, X/F6
 resets the page, Y/F5 applies all changes, B/Esc goes back or closes, Start plays. Under
 Controls > Key bindings select an action, press A/Enter and the new key. Hold Del to clear,
-Esc to cancel. Menu sounds are optional under Info. The launcher asks GitHub for a new
+Esc to cancel. Toggle help with ?, F1 or View/Share. Help starts off each time.
+Menu sounds are optional under Info. The launcher asks GitHub for a new
 version on every start (can be switched off under Info); an update is only downloaded after you
 confirm it and is installed after a SHA-256 check. Uninstall via
 Windows "Apps & Features" (restores every original file, keeps savegames and settings).
@@ -135,6 +137,7 @@ the pointer (the d-pad selects entries like the arrow keys), A confirms, Start g
 
 Versionen / versions
 --------------------
+  1.5.1  Optionale Hilfe statt automatischer Tooltips / opt-in help instead of automatic tooltips
   1.5  Neuer Launcher mit Originalmotiven, Schnellwahl, fester Fenstergröße und rollenden Listen.
        New launcher with original menu art, quick settings, fixed window size and scrolling lists.
   1.4  Launcher und Setup im Blade-Look (Seiten als Blätter, Gaslicht-Farben, Bild des
